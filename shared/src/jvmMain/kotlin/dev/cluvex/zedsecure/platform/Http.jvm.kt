@@ -62,7 +62,7 @@ internal actual fun httpGetResponse(
         val headers = connection.headerFields.orEmpty().entries
             .mapNotNull { (name, values) ->
                 val key = name?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-                val value = values?.firstOrNull() ?: return@mapNotNull null
+                val value = values?.joinToString(", ")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
                 key to value
             }
             .toMap()
@@ -117,7 +117,7 @@ internal actual suspend fun httpJson(
         val responseHeaders = connection.headerFields.orEmpty().entries
             .mapNotNull { (name, values) ->
                 val key = name?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-                val value = values?.firstOrNull() ?: return@mapNotNull null
+                val value = values?.joinToString(", ")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
                 key to value
             }
             .toMap()

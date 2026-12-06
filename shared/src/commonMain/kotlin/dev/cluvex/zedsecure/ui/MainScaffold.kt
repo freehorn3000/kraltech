@@ -434,6 +434,12 @@ fun MainScaffold(
                 TopDestination.Account -> dev.cluvex.zedsecure.ui.account.AccountScreen(
                     baseUrl = dev.cluvex.zedsecure.platform.AppInfo.accountUrl,
                     innerPadding = innerPadding,
+                    repository = configRepository,
+                    autoUpdate = settings.autoUpdateSubscriptions,
+                    onAutoUpdateChange = { on ->
+                        onUpdateSettings { it.copy(autoUpdateSubscriptions = on, subscriptionUpdateIntervalHours = 24) }
+                    },
+                    onActiveChanged = onActiveServerChanged,
                 )
                 TopDestination.Logs -> dev.cluvex.zedsecure.ui.navigation.LogsTabPage(innerPadding)
                 TopDestination.SpeedTest -> dev.cluvex.zedsecure.ui.components.ProvidePageBack(null) {

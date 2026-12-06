@@ -1,0 +1,213 @@
+package dev.cluvex.zedsecure.ui.account
+
+import dev.cluvex.zedsecure.data.account.PanelAccount
+import dev.cluvex.zedsecure.data.account.PanelCatalog
+import dev.cluvex.zedsecure.data.account.PanelClient
+import dev.cluvex.zedsecure.data.account.PanelException
+import dev.cluvex.zedsecure.data.account.PanelSession
+import dev.cluvex.zedsecure.data.account.PanelSubscription
+import dev.cluvex.zedsecure.data.config.ConfigRepository
+import dev.cluvex.zedsecure.domain.config.AutoSelectIds
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+enum class AccountStage { Loading, Login, Account, Order, Pending }
+
+data class AccountUi(
+    val stage: AccountStage = AccountStage.Loading,
+    val busy: Boolean = false,
+    val error: String? = null,
+    val notice: String? = null,
+    val phone: String = "",
+    val account: PanelAccount? = null,
+    val subscription: PanelSubscription? = null,
+    val catalog: PanelCatalog = PanelCatalog.EMPTY,
+    val volumeGb: Int? = null,
+    val days: Int? = null,
+    val orderId: String = "",
+    val importedName: String? = null,
+)
+
+/**
+ * Drives the native "Account" tab: sign in with the panel credentials, show the
+ * live account, order a new one, then pull the subscription link the panel
+ * publishes once the operator approves the order.
+ */
+class AccountController(
+    private val repository: ConfigRepository,
+    private val client: PanelClient,
+    private val session: PanelSession,
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    private val _state = MutableStateFlow(AccountUi())
+    val state: StateFlow<AccountUi> = _state.asStateFlow()
+
+    private fun update(block: (AccountUi) -> AccountUi) {
+        _state.value = block(_state.value)
+    }
+
+    fun refresh() {
+        if (!session.signedIn) {
+            _state.value = AccountUi(stage = AccountStage.Login, phone = session.phone.orEmpty())
+            return
+        }
+        update { it.copy(stage = AccountStage.Loading, busy = true, error = null) }
+        scope.launch {
+            try {
+                client.me() ?: run {
+                    session.clear()
+                    _state.value = AccountUi(stage = AccountStage.Login)
+                    return@launch
+                }
+                val account = runCatching { client.account() }.getOrNull()
+                val subscription = runCatching { client.subscription() }.getOrNull()
+                val imported = subscription?.takeIf { it.has && it.link.isNotBlank() }?.let { sub ->
+                    runCatching { importLink(sub.link) }.getOrNull()
+                }
+                _state.value = AccountUi(
+                    stage = AccountStage.Account,
+                    phone = session.phone.orEmpty(),
+                    account = account,
+                    subscription = subscription,
+                    importedName = imported ?: _state.value.importedName,
+                )
+            } catch (e: PanelException) {
+                if (e.code == 401) {
+                    session.clear()
+                    _state.value = AccountUi(stage = AccountStage.Login, error = "نشست منقضی شد؛ دوباره وارد شوید")
+                } else {
+                    update { it.copy(busy = false, stage = AccountStage.Account, error = e.message) }
+                }
+            } catch (e: Throwable) {
+                update { it.copy(busy = false, stage = AccountStage.Account, error = e.message ?: "خطای شبکه") }
+            }
+        }
+    }
+
+    fun login(phone: String, password: String) {
+        val digits = phone.filter { it in '0'..'9' }
+        if (digits.length < 10) {
+            update { it.copy(error = "شماره باید با ۰۹ شروع شود و ۱۱ رقم باشد") }
+            return
+        }
+        if (password.isBlank()) {
+            update { it.copy(error = "رمز عبور را وارد کنید") }
+            return
+        }
+        update { it.copy(busy = true, error = null) }
+        scope.launch {
+            try {
+                client.login(digits, password)
+                _state.value = AccountUi(stage = AccountStage.Loading)
+                refresh()
+            } catch (e: PanelException) {
+                update { it.copy(busy = false, error = e.message) }
+            } catch (e: Throwable) {
+                update { it.copy(busy = false, error = e.message ?: "اتصال به پنل برقرار نشد") }
+            }
+        }
+    }
+
+    fun openOrder() {
+        update { it.copy(stage = AccountStage.Order, busy = true, error = null) }
+        scope.launch {
+            val catalog = runCatching { client.catalog() }.getOrDefault(PanelCatalog.EMPTY)
+            update {
+                it.copy(
+                    stage = AccountStage.Order,
+                    busy = false,
+                    catalog = catalog,
+                    volumeGb = it.volumeGb ?: catalog.volumes.firstOrNull(),
+                    days = it.days ?: catalog.durations.firstOrNull(),
+                )
+            }
+        }
+    }
+
+    fun closeOrder() {
+        update { it.copy(stage = AccountStage.Account, error = null) }
+    }
+
+    fun pick(volumeGb: Int? = null, days: Int? = null) {
+        update { it.copy(volumeGb = volumeGb ?: it.volumeGb, days = days ?: it.days) }
+    }
+
+    fun submitOrder() {
+        val volume = _state.value.volumeGb ?: return
+        val days = _state.value.days ?: return
+        update { it.copy(busy = true, error = null) }
+        scope.launch {
+            try {
+                val id = client.createOrder(volume, days, session.phone.orEmpty())
+                _state.value = _state.value.copy(
+                    stage = AccountStage.Pending,
+                    busy = false,
+                    orderId = id,
+                    notice = "سفارش ثبت شد؛ بعد از تأیید مدیر، اکانت ساخته می‌شود",
+                )
+            } catch (e: Throwable) {
+                update { it.copy(busy = false, error = e.message ?: "ثبت سفارش انجام نشد") }
+            }
+        }
+    }
+
+    /** Polls the panel; when the operator approved, the link is imported and Auto is on. */
+    fun checkApproval(onImported: () -> Unit = {}) {
+        update { it.copy(busy = true, error = null) }
+        scope.launch {
+            try {
+                val subscription = client.subscription()
+                if (subscription.has && subscription.link.isNotBlank()) {
+                    val name = importLink(subscription.link)
+                    val account = runCatching { client.account() }.getOrNull()
+                    _state.value = _state.value.copy(
+                        stage = AccountStage.Account,
+                        busy = false,
+                        account = account,
+                        subscription = subscription,
+                        importedName = name,
+                        notice = "اکانت ایجاد شد و لینک اتصال خودکار در برنامه ثبت شد",
+                    )
+                    onImported()
+                } else {
+                    update { it.copy(busy = false, notice = "هنوز تأیید نشده؛ چند دقیقهٔ دیگر دوباره بررسی کنید") }
+                }
+            } catch (e: Throwable) {
+                update { it.copy(busy = false, error = e.message ?: "بررسی وضعیت انجام نشد") }
+            }
+        }
+    }
+
+    fun logout() {
+        val current = _state.value.phone
+        scope.launch { runCatching { client.logout() } }
+        session.clear()
+        _state.value = AccountUi(stage = AccountStage.Login, phone = current)
+    }
+
+    fun dismissError() = update { it.copy(error = null) }
+
+    fun dismissNotice() = update { it.copy(notice = null) }
+
+    private suspend fun importLink(link: String): String {
+        val existing = repository.subscriptions.value.firstOrNull { it.url.equals(link, ignoreCase = true) }
+        val subscription = existing ?: run {
+            repository.importSubscriptionUrl(link, name = ACCOUNT_NAME)
+            repository.subscriptions.value.firstOrNull { it.url.equals(link, ignoreCase = true) }
+        }
+        if (subscription != null) {
+            repository.setActive(AutoSelectIds.of(subscription.id))
+        }
+        return subscription?.name?.takeIf { it.isNotBlank() } ?: ACCOUNT_NAME
+    }
+
+    private companion object {
+        const val ACCOUNT_NAME = "ایلاین"
+    }
+}
