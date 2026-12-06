@@ -128,3 +128,41 @@ internal actual suspend fun httpJson(
         connection.disconnectQuietly()
     }
 }
+
+internal actual suspend fun httpPostBinary(
+    url: String,
+    headers: Map<String, String>,
+    contentType: String,
+    body: ByteArray,
+    connectTimeoutMs: Int,
+    readTimeoutMs: Int,
+): HttpTextResponse = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+    val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+        requestMethod = "POST"
+        this.connectTimeout = connectTimeoutMs
+        this.readTimeout = readTimeoutMs
+        instanceFollowRedirects = true
+        doOutput = true
+        setFixedLengthStreamingMode(body.size)
+        headers.forEach { (k, v) -> setRequestProperty(k, v) }
+        setRequestProperty("Content-Type", contentType)
+    }
+    try {
+        connection.outputStream.use { it.write(body) }
+        val code = connection.responseCode
+        val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+        val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+        val responseHeaders = connection.headerFields.orEmpty().entries
+            .mapNotNull { (name, values) ->
+                val key = name?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                val value = values?.joinToString(", ")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                key to value
+            }
+            .toMap()
+        HttpTextResponse(code, text, responseHeaders)
+    } catch (e: NullPointerException) {
+        throw platformHttpFailure(e)
+    } finally {
+        connection.disconnectQuietly()
+    }
+}

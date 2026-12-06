@@ -33,6 +33,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -49,6 +50,8 @@ import dev.cluvex.zedsecure.data.account.PanelSession
 import dev.cluvex.zedsecure.data.config.ConfigRepository
 import dev.cluvex.zedsecure.shared.resources.Res
 import dev.cluvex.zedsecure.shared.resources.account_not_configured
+import dev.cluvex.zedsecure.ui.platform.LocalPlatform
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -84,6 +87,8 @@ fun AccountScreen(
     val client = remember(baseUrl, session) { PanelClient(baseUrl, session) }
     val controller = remember(repository, client) { AccountController(repository, client, session) }
     val ui by controller.state.collectAsState()
+    val platform = LocalPlatform.current
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(controller) { controller.refresh() }
 
@@ -133,6 +138,14 @@ fun AccountScreen(
 
                 AccountStage.Pending -> PendingBlock(
                     ui = ui,
+                    onPick = {
+                        scope.launch {
+                            val picked = platform.pickFileBytes()
+                            if (picked != null) controller.pickReceipt(picked.name, picked.bytes)
+                        }
+                    },
+                    onClearPick = controller::clearReceipt,
+                    onPay = controller::submitPayment,
                     onCheck = { controller.checkApproval(onImported = onActiveChanged) },
                     onBack = controller::refresh,
                 )
@@ -492,18 +505,23 @@ private fun OrderBlock(
 @Composable
 private fun PendingBlock(
     ui: AccountUi,
+    onPick: () -> Unit,
+    onClearPick: () -> Unit,
+    onPay: (String) -> Unit,
     onCheck: () -> Unit,
     onBack: () -> Unit,
 ) {
+    var refCode by rememberSaveable { mutableStateOf("") }
+
     Card {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                text = "در انتظار تأیید",
+                text = if (ui.paid) "در انتظار تأیید" else "در انتظار پرداخت",
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.tertiary,
+                color = if (ui.paid) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
             )
             if (ui.orderId.isNotBlank()) {
                 Text(
@@ -514,15 +532,66 @@ private fun PendingBlock(
             }
         }
         Text(
-            text = "سفارش شما ثبت شد",
+            text = if (ui.paid) "رسید شما ثبت شد" else "پرداخت سفارش",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
         )
+
+        ui.amountIrial?.let {
+            KeyValue("مبلغ قابل پرداخت", "${fa(grouped(it))} تومان")
+        }
+        ui.cardNumber?.takeIf { it.isNotBlank() }?.let {
+            KeyValue("شمارهٔ کارت", fa(it))
+        }
         Text(
-            text = "بعد از تأیید مدیر، اکانت ساخته می‌شود و لینک اتصالش خودکار در برنامه ثبت می‌شود.",
+            text = if (ui.paid) {
+                "بعد از تأیید مدیر، اکانت ساخته می‌شود و لینک اتصالش خودکار در برنامه ثبت می‌شود."
+            } else {
+                "مبلغ را کارت به کارت کنید و سپس تصویر رسید و کد پیگیری را همین‌جا ثبت کنید؛ دیگر نیازی به رفتن به سایت نیست."
+            },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+
+        if (!ui.paid) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(MaterialTheme.colorScheme.outlineVariant),
+            )
+            OutlinedButton(onClick = onPick, enabled = !ui.busy, modifier = Modifier.fillMaxWidth()) {
+                Text(if (ui.receiptName == null) "انتخاب تصویر رسید از گوشی" else "تغییر تصویر رسید")
+            }
+            ui.receiptName?.let { name ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick = onClearPick) { Text("حذف") }
+                    Text(
+                        text = "$name · ${fa(kb(ui.receiptBytes?.size ?: 0))} کیلوبایت",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            OutlinedTextField(
+                value = refCode,
+                onValueChange = { refCode = it },
+                label = { Text("کد پیگیری / ۴ رقم آخر کارت") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Button(
+                onClick = { onPay(refCode) },
+                enabled = !ui.busy && ui.receiptName != null,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("ارسال رسید برای تأیید") }
+        }
+
         Button(
             onClick = onCheck,
             enabled = !ui.busy,
@@ -533,6 +602,8 @@ private fun PendingBlock(
         }
     }
 }
+
+private fun kb(bytes: Int): String = (bytes / 1024).toString()
 
 @Composable
 private fun ChoiceRow(

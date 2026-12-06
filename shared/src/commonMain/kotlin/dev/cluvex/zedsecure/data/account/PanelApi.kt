@@ -2,6 +2,8 @@ package dev.cluvex.zedsecure.data.account
 
 import dev.cluvex.zedsecure.platform.AppInfo
 import dev.cluvex.zedsecure.platform.httpJson
+import dev.cluvex.zedsecure.platform.httpPostBinary
+import dev.cluvex.zedsecure.platform.newId
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -62,6 +64,12 @@ data class PanelAccount(
 }
 
 data class PanelSubscription(val has: Boolean, val kind: String, val link: String)
+
+data class PanelOrder(
+    val id: String,
+    val cardNumber: String?,
+    val amountIrial: Long?,
+)
 
 data class PanelCatalog(
     val volumes: List<Int>,
@@ -197,7 +205,7 @@ class PanelClient(
         )
     }
 
-    suspend fun createOrder(volumeGb: Int, durationDays: Int, phone: String): String {
+    suspend fun createOrder(volumeGb: Int, durationDays: Int, phone: String): PanelOrder {
         val root = call(
             method = "POST",
             path = "/api/orders",
@@ -224,7 +232,63 @@ class PanelClient(
             }.toString(),
         )
         val order = root.obj("order") ?: root
-        return order.str("id", "order_id", "code").orEmpty()
+        val payment = order.obj("payment") ?: order.obj("pay")
+        return PanelOrder(
+            id = order.str("id", "order_id", "code").orEmpty(),
+            cardNumber = order.str("card_number", "cardNumber", "card")
+                ?: payment?.str("card_number", "cardNumber", "card"),
+            amountIrial = order.num("amount", "price", "payable_amount", "total")?.toLong()
+                ?: payment?.num("amount", "price")?.toLong(),
+        )
+    }
+
+    /** Uploads a transfer receipt image and returns the panel's file id. */
+    suspend fun uploadReceipt(fileName: String, mime: String, bytes: ByteArray): String {
+        val boundary = "----ZedSecure" + newId()
+        val safeName = fileName.ifBlank { "receipt.jpg" }.replace("\"", "")
+        val head = buildString {
+            append("--").append(boundary).append("\r\n")
+            append("Content-Disposition: form-data; name=\"file\"; filename=\"").append(safeName).append("\"\r\n")
+            append("Content-Type: ").append(mime).append("\r\n\r\n")
+        }
+        val tail = "\r\n--$boundary--\r\n"
+        val body = head.encodeToByteArray() + bytes + tail.encodeToByteArray()
+
+        val headers = buildMap {
+            put("Accept", "application/json")
+            put("x-requested-with", "iline")
+            put("User-Agent", AppInfo.userAgent)
+            session.cookie?.takeIf { it.isNotBlank() }?.let { put("Cookie", it) }
+            csrfToken()?.let { put("x-csrf-token", it) }
+        }
+        val response = httpPostBinary(
+            url = url("/api/files"),
+            headers = headers,
+            contentType = "multipart/form-data; boundary=$boundary",
+            body = body,
+        )
+        session.cookie = mergeCookies(session.cookie, response.headers["set-cookie"])
+        val root = runCatching { json.parseToJsonElement(response.body) }.getOrNull() as? JsonObject
+        if (response.code !in 200..299) {
+            val message = root?.obj("error")?.str("message", "code") ?: "HTTP ${response.code}"
+            throw PanelException(message, response.code)
+        }
+        val fileId = root?.obj("file")?.str("id")
+            ?: root?.str("id", "fileId", "file_id")
+            ?: (root?.get("files") as? JsonArray)?.firstOrNull()?.let { (it as? JsonObject)?.str("id") }
+        return fileId?.takeIf { it.isNotBlank() } ?: throw PanelException("شناسهٔ فایل از پنل برنگشت")
+    }
+
+    /** Records the card-transfer reference code and the uploaded receipt on the order. */
+    suspend fun payOrderCard(orderId: String, refCode: String, fileId: String) {
+        call(
+            method = "POST",
+            path = "/api/orders/$orderId/pay/card",
+            body = buildJsonObject {
+                put("refCode", refCode)
+                put("fileId", fileId)
+            }.toString(),
+        )
     }
 
     /** `POST /api/auth/logout` exists on the panel but is best-effort. */

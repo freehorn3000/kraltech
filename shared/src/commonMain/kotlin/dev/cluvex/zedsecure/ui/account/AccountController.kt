@@ -31,6 +31,11 @@ data class AccountUi(
     val days: Int? = null,
     val orderId: String = "",
     val importedName: String? = null,
+    val cardNumber: String? = null,
+    val amountIrial: Long? = null,
+    val receiptName: String? = null,
+    val receiptBytes: ByteArray? = null,
+    val paid: Boolean = false,
 )
 
 /**
@@ -144,17 +149,79 @@ class AccountController(
         update { it.copy(busy = true, error = null) }
         scope.launch {
             try {
-                val id = client.createOrder(volume, days, session.phone.orEmpty())
+                val order = client.createOrder(volume, days, session.phone.orEmpty())
                 _state.value = _state.value.copy(
                     stage = AccountStage.Pending,
                     busy = false,
-                    orderId = id,
-                    notice = "سفارش ثبت شد؛ بعد از تأیید مدیر، اکانت ساخته می‌شود",
+                    orderId = order.id,
+                    cardNumber = order.cardNumber,
+                    amountIrial = order.amountIrial ?: _state.value.catalog.priceIrial(volume, days),
+                    notice = "سفارش ثبت شد؛ مبلغ را کارت به کارت کنید و رسید را همین‌جا بفرستید",
                 )
             } catch (e: Throwable) {
                 update { it.copy(busy = false, error = e.message ?: "ثبت سفارش انجام نشد") }
             }
         }
+    }
+
+    fun pickReceipt(name: String, bytes: ByteArray) {
+        if (bytes.isEmpty()) {
+            update { it.copy(error = "تصویر انتخاب‌شده خالی است") }
+            return
+        }
+        update { it.copy(receiptName = name, receiptBytes = bytes, error = null) }
+    }
+
+    fun clearReceipt() = update { it.copy(receiptName = null, receiptBytes = null) }
+
+    /** Uploads the receipt to the panel, then records it with the card reference code. */
+    fun submitPayment(refCode: String) {
+        val current = _state.value
+        val bytes = current.receiptBytes
+        if (bytes == null) {
+            update { it.copy(error = "ابتدا تصویر رسید انتقال را انتخاب کنید") }
+            return
+        }
+        if (current.orderId.isBlank()) {
+            update { it.copy(error = "سفارشی برای پرداخت پیدا نشد؛ دوباره سفارش را ثبت کنید") }
+            return
+        }
+        val code = refCode.filter { it in '0'..'9' }.ifBlank {
+            refCode.trim()
+        }
+        if (code.isBlank()) {
+            update { it.copy(error = "کد پیگیری یا ۴ رقم آخر کارت را وارد کنید") }
+            return
+        }
+        update { it.copy(busy = true, error = null) }
+        scope.launch {
+            try {
+                val name = current.receiptName.orEmpty()
+                val fileId = client.uploadReceipt(
+                    fileName = name.ifBlank { "receipt.jpg" },
+                    mime = mimeOf(name),
+                    bytes = bytes,
+                )
+                client.payOrderCard(current.orderId, code, fileId)
+                _state.value = _state.value.copy(
+                    busy = false,
+                    paid = true,
+                    receiptName = null,
+                    receiptBytes = null,
+                    notice = "رسید ثبت شد؛ بعد از تأیید مدیر اکانت ساخته می‌شود",
+                )
+            } catch (e: Throwable) {
+                update { it.copy(busy = false, error = e.message ?: "ارسال رسید انجام نشد") }
+            }
+        }
+    }
+
+    private fun mimeOf(name: String): String = when (name.substringAfterLast('.', "").lowercase()) {
+        "png" -> "image/png"
+        "webp" -> "image/webp"
+        "gif" -> "image/gif"
+        "heic", "heif" -> "image/heic"
+        else -> "image/jpeg"
     }
 
     /** Polls the panel; when the operator approved, the link is imported and Auto is on. */

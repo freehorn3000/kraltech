@@ -32,6 +32,15 @@ internal expect suspend fun httpJson(
     socksPort: Int? = null,
 ): HttpTextResponse
 
+internal expect suspend fun httpPostBinary(
+    url: String,
+    headers: Map<String, String>,
+    contentType: String,
+    body: ByteArray,
+    connectTimeoutMs: Int = 30_000,
+    readTimeoutMs: Int = 120_000,
+): HttpTextResponse
+
 internal expect suspend fun httpPatchJson(
     url: String,
     headers: Map<String, String>,
