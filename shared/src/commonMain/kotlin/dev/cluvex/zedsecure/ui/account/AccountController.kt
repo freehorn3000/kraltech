@@ -150,12 +150,15 @@ class AccountController(
         scope.launch {
             try {
                 val order = client.createOrder(volume, days, session.phone.orEmpty())
+                val detail = runCatching { client.order(order.id) }.getOrNull()
                 _state.value = _state.value.copy(
                     stage = AccountStage.Pending,
                     busy = false,
                     orderId = order.id,
-                    cardNumber = order.cardNumber,
-                    amountIrial = order.amountIrial ?: _state.value.catalog.priceIrial(volume, days),
+                    cardNumber = order.cardNumber ?: _state.value.catalog.cardNumber,
+                    amountIrial = detail?.amountIrial
+                        ?: order.amountIrial
+                        ?: _state.value.catalog.priceIrial(volume, days),
                     notice = "سفارش ثبت شد؛ مبلغ را کارت به کارت کنید و رسید را همین‌جا بفرستید",
                 )
             } catch (e: Throwable) {

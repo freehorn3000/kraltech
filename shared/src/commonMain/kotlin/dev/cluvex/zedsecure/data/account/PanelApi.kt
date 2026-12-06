@@ -1,9 +1,9 @@
 package dev.cluvex.zedsecure.data.account
 
 import dev.cluvex.zedsecure.platform.AppInfo
+import dev.cluvex.zedsecure.platform.HttpTextResponse
 import dev.cluvex.zedsecure.platform.httpJson
 import dev.cluvex.zedsecure.platform.httpPostBinary
-import dev.cluvex.zedsecure.platform.newId
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -74,12 +74,13 @@ data class PanelOrder(
 data class PanelCatalog(
     val volumes: List<Int>,
     val durations: List<Int>,
+    val cardNumber: String?,
     private val prices: Map<String, Long>,
 ) {
     fun priceIrial(volumeGb: Int, days: Int): Long? = prices["$volumeGb:$days"]
 
     companion object {
-        val EMPTY = PanelCatalog(emptyList(), emptyList(), emptyMap())
+        val EMPTY = PanelCatalog(emptyList(), emptyList(), null, emptyMap())
     }
 }
 
@@ -98,29 +99,59 @@ class PanelClient(
         ?.substringAfter('=')
         ?.takeIf { it.isNotBlank() }
 
+    private fun panelOrigin(): String = baseUrl.trimEnd('/')
+
+    /**
+     * Same headers the panel's own frontend sends. The server rejects JSON
+     * calls without `x-requested-with` and treats a POST from no readable
+     * origin as a cross-site request, so the origin/referer pair is set too.
+     */
+    private fun panelHeaders(json: Boolean): Map<String, String> = buildMap {
+        put("Accept", "application/json")
+        put("Accept-Language", "fa-IR,fa;q=0.9,en;q=0.8")
+        put("x-requested-with", "iline")
+        put("User-Agent", AppInfo.userAgent)
+        put("Origin", panelOrigin())
+        put("Referer", panelOrigin() + "/")
+        session.cookie?.takeIf { it.isNotBlank() }?.let { put("Cookie", it) }
+        if (json) put("Content-Type", "application/json")
+        csrfToken()?.let { put("x-csrf-token", it) }
+    }
+
+    private fun failure(response: HttpTextResponse, root: JsonObject?): PanelException {
+        val error = root?.obj("error")
+        val code = error?.str("code").orEmpty()
+        val message = error?.str("message", "detail")
+            ?: when {
+                response.code == 429 -> "پنل فعلاً درخواست‌های زیاد را محدود کرده است؛ چند دقیقه بعد دوباره تلاش کنید"
+                response.code == 403 -> "پنل این درخواست را نپذیرفت؛ یک بار دیگر تلاش کنید"
+                else -> "HTTP ${response.code}"
+            }
+        val text = if (code == "security_challenge") {
+            "پنل موقتاً بررسی امنیتی می‌خواهد (درخواست‌های تکراری)؛ چند دقیقه صبر کنید و دوباره وارد شوید"
+        } else message
+        return PanelException(text, response.code)
+    }
+
     private suspend fun call(
         method: String,
         path: String,
         body: String? = null,
     ): JsonObject {
-        val headers = buildMap {
-            put("Accept", "application/json")
-            put("x-requested-with", "iline")
-            put("User-Agent", AppInfo.userAgent)
-            session.cookie?.takeIf { it.isNotBlank() }?.let { put("Cookie", it) }
-            if (body != null) put("Content-Type", "application/json")
-            csrfToken()?.let { put("x-csrf-token", it) }
-        }
-        val response = httpJson(method = method, url = url(path), headers = headers, body = body)
+        val response = httpJson(
+            method = method,
+            url = url(path),
+            headers = panelHeaders(json = body != null),
+            body = body,
+        )
         session.cookie = mergeCookies(session.cookie, response.headers["set-cookie"])
         val payload = runCatching { json.parseToJsonElement(response.body) }.getOrNull()
         val root = payload as? JsonObject
-        if (response.code !in 200..299) {
-            val message = root?.obj("error")?.str("message", "code")
-                ?: "HTTP ${response.code}"
-            throw PanelException(message, response.code)
+        if (response.code !in 200..299 || root?.bool("ok") == false) {
+            throw failure(response, root)
         }
-        return root ?: throw PanelException("پاسخ نامعتبر از پنل", response.code)
+        val data = root?.get("data")
+        return (data as? JsonObject) ?: root ?: throw PanelException("پاسخ نامعتبر از پنل", response.code)
     }
 
     /** Sets the CSRF cookie on a fresh jar; harmless when a session already exists. */
@@ -201,6 +232,9 @@ class PanelClient(
         return PanelCatalog(
             volumes = volumes.distinct().sorted(),
             durations = durations.distinct().sorted(),
+            cardNumber = root.obj("settings")?.obj("payments")
+                ?.str("cardNumber", "card_number", "card")
+                ?.filter { it.isDigit() || it == ' ' || it == '-' },
             prices = prices,
         )
     }
@@ -242,41 +276,69 @@ class PanelClient(
         )
     }
 
-    /** Uploads a transfer receipt image and returns the panel's file id. */
-    suspend fun uploadReceipt(fileName: String, mime: String, bytes: ByteArray): String {
-        val boundary = "----ZedSecure" + newId()
-        val safeName = fileName.ifBlank { "receipt.jpg" }.replace("\"", "")
-        val head = buildString {
-            append("--").append(boundary).append("\r\n")
-            append("Content-Disposition: form-data; name=\"file\"; filename=\"").append(safeName).append("\"\r\n")
-            append("Content-Type: ").append(mime).append("\r\n\r\n")
-        }
-        val tail = "\r\n--$boundary--\r\n"
-        val body = head.encodeToByteArray() + bytes + tail.encodeToByteArray()
+    /** Reads one order to learn its payable amount and status. */
+    suspend fun order(orderId: String): PanelOrder {
+        val root = call("GET", "/api/orders/$orderId")
+        val order = root.obj("order") ?: root
+        return PanelOrder(
+            id = order.str("id") ?: orderId,
+            cardNumber = null,
+            amountIrial = order.num("total_rial", "total", "amount", "price")?.toLong(),
+        )
+    }
 
+    /**
+     * Uploads a transfer receipt image and returns the panel's file id.
+     * The panel takes the raw bytes (not multipart) with the file name in a header.
+     */
+    suspend fun uploadReceipt(
+        fileName: String,
+        @Suppress("UNUSED_PARAMETER") mime: String,
+        bytes: ByteArray,
+    ): String {
         val headers = buildMap {
             put("Accept", "application/json")
             put("x-requested-with", "iline")
             put("User-Agent", AppInfo.userAgent)
+            put("Origin", panelOrigin())
+            put("Referer", panelOrigin() + "/")
+            put("x-file-name", encodeFileName(fileName.ifBlank { "receipt.jpg" }))
+            put("x-file-purpose", "receipt")
             session.cookie?.takeIf { it.isNotBlank() }?.let { put("Cookie", it) }
             csrfToken()?.let { put("x-csrf-token", it) }
         }
         val response = httpPostBinary(
             url = url("/api/files"),
             headers = headers,
-            contentType = "multipart/form-data; boundary=$boundary",
-            body = body,
+            contentType = "application/octet-stream",
+            body = bytes,
         )
         session.cookie = mergeCookies(session.cookie, response.headers["set-cookie"])
         val root = runCatching { json.parseToJsonElement(response.body) }.getOrNull() as? JsonObject
-        if (response.code !in 200..299) {
-            val message = root?.obj("error")?.str("message", "code") ?: "HTTP ${response.code}"
-            throw PanelException(message, response.code)
-        }
-        val fileId = root?.obj("file")?.str("id")
-            ?: root?.str("id", "fileId", "file_id")
-            ?: (root?.get("files") as? JsonArray)?.firstOrNull()?.let { (it as? JsonObject)?.str("id") }
+        if (response.code !in 200..299 || root?.bool("ok") == false) throw failure(response, root)
+        val data = (root?.get("data") as? JsonObject) ?: root
+        val fileId = data?.str("id", "fileId", "file_id")
+            ?: data?.obj("file")?.str("id")
+            ?: (data?.get("files") as? JsonArray)?.firstOrNull()?.let { (it as? JsonObject)?.str("id") }
         return fileId?.takeIf { it.isNotBlank() } ?: throw PanelException("شناسهٔ فایل از پنل برنگشت")
+    }
+
+    /** Percent-encodes a file name the way `encodeURIComponent` does on the panel. */
+    private fun encodeFileName(name: String): String {
+        val digits = "0123456789ABCDEF"
+        return buildString {
+            for (ch in name) {
+                if (ch in 'a'..'z' || ch in 'A'..'Z' || ch in '0'..'9' || ch in "-_.~") {
+                    append(ch)
+                } else {
+                    ch.encodeToByteArray().forEach { b ->
+                        append('%')
+                        append(digits[(b.toInt() shr 4) and 0x0F])
+                        append(digits[b.toInt() and 0x0F])
+                    }
+                }
+            }
+        }
     }
 
     /** Records the card-transfer reference code and the uploaded receipt on the order. */
