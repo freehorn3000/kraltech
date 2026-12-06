@@ -186,6 +186,9 @@ fun HomeScreen(
     onPickServer: (String) -> Unit = {},
     onOpenSpeedTest: (() -> Unit)? = null,
     onOpenMap: (() -> Unit)? = null,
+
+    showConnectCoach: Boolean = false,
+    onConnectCoachSeen: () -> Unit = {},
 ) {
     val ui by connectionVm.ui.collectAsStateWithLifecycle()
     val live = ui.state == ConnectionState.Connected
@@ -311,6 +314,16 @@ fun HomeScreen(
                     },
                 )
             }
+            if (showConnectCoach) {
+                ConnectCoachCard(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(contentPadding)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    onDismiss = onConnectCoachSeen,
+                )
+            }
+
             ParticleBurst(trigger = burst)
             dev.cluvex.zedsecure.ui.easteregg.LaserBounce(
                 trigger = laser,
@@ -1900,4 +1913,33 @@ internal fun ConnectionState.labelRes(): StringResource = when (this) {
     ConnectionState.Reconnecting -> Res.string.state_reconnecting
     ConnectionState.Disconnecting -> Res.string.state_disconnecting
     ConnectionState.Error -> Res.string.state_error
+}
+
+/**
+ * One-time coach shown on Home right after the account tab imported a
+ * subscription link automatically: it tells the user how the connect control
+ * works for the current style. Dismissing it records the seen flag in settings.
+ */
+@Composable
+private fun ConnectCoachCard(modifier: Modifier = Modifier, onDismiss: () -> Unit) {
+    Surface(
+        onClick = onDismiss,
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.primaryContainer,
+        tonalElevation = 3.dp,
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+            Text(
+                text = "برای اتصال بکشید",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+            )
+            Text(
+                text = "اکانت شما اضافه شد؛ برای وصل شدن، دستگیره را بکشید (یا دکمهٔ اتصال را بزنید). برای بستن این راهنما، همین کارت را بزنید.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+            )
+        }
+    }
 }

@@ -91,6 +91,8 @@ class SettingsRepository(context: Context) {
             notifChip = prefs.enum("notif_chip", d.notifChip),
             notifStyle = prefs.enum("notif_style", d.notifStyle),
             onboardingVersion = prefs.getInt("onboarding_version", d.onboardingVersion),
+            connectCoachPending = prefs.getBoolean("connect_coach_pending", d.connectCoachPending),
+            connectCoachSeen = prefs.getBoolean("connect_coach_seen", d.connectCoachSeen),
             screenTransition = prefs.enum("screen_transition", d.screenTransition),
             confirmRemove = prefs.getBoolean("confirm_remove", d.confirmRemove),
             homeAfterSelect = prefs.getBoolean("home_after_select", d.homeAfterSelect),
@@ -318,6 +320,8 @@ class SettingsRepository(context: Context) {
             putString("notif_chip", s.notifChip.name)
             putString("notif_style", s.notifStyle.name)
             putInt("onboarding_version", s.onboardingVersion)
+            putBoolean("connect_coach_pending", s.connectCoachPending)
+            putBoolean("connect_coach_seen", s.connectCoachSeen)
             putString("screen_transition", s.screenTransition.name)
             putBoolean("confirm_remove", s.confirmRemove)
             putBoolean("home_after_select", s.homeAfterSelect)

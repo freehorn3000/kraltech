@@ -62,6 +62,7 @@ fun AccountScreen(
     autoUpdate: Boolean,
     onAutoUpdateChange: (Boolean) -> Unit,
     onActiveChanged: () -> Unit = {},
+    onLinkImported: () -> Unit = {},
 ) {
     if (baseUrl.isBlank()) {
         Box(
@@ -146,7 +147,14 @@ fun AccountScreen(
                     },
                     onClearPick = controller::clearReceipt,
                     onPay = controller::submitPayment,
-                    onCheck = { controller.checkApproval(onImported = onActiveChanged) },
+                    onCheck = {
+                        controller.checkApproval(
+                            onImported = {
+                                onActiveChanged()
+                                onLinkImported()
+                            },
+                        )
+                    },
                     onBack = controller::refresh,
                 )
             }

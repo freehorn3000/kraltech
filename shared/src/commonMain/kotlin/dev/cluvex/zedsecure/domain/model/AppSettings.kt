@@ -279,6 +279,9 @@ data class AppSettings(
 
     val onboardingVersion: Int = 0,
 
+    val connectCoachPending: Boolean = false,
+    val connectCoachSeen: Boolean = false,
+
     val screenTransition: ScreenTransition = ScreenTransition.Push,
     val confirmRemove: Boolean = true,
 

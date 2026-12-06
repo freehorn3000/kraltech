@@ -332,6 +332,10 @@ fun MainScaffold(
                     reduceMotion = settings.reduceMotion,
 
                     showConnectionInfo = activeProfile?.isDnsTunnel != true,
+                    showConnectCoach = settings.connectCoachPending && !settings.connectCoachSeen,
+                    onConnectCoachSeen = {
+                        onUpdateSettings { it.copy(connectCoachPending = false, connectCoachSeen = true) }
+                    },
                     ipApiUrl = settings.ipApiUrl,
                     delayTestUrl = settings.delayTestUrl,
 
@@ -440,6 +444,9 @@ fun MainScaffold(
                         onUpdateSettings { it.copy(autoUpdateSubscriptions = on, subscriptionUpdateIntervalHours = 24) }
                     },
                     onActiveChanged = onActiveServerChanged,
+                    onLinkImported = {
+                        onUpdateSettings { it.copy(connectCoachPending = true) }
+                    },
                 )
                 TopDestination.Logs -> dev.cluvex.zedsecure.ui.navigation.LogsTabPage(innerPadding)
                 TopDestination.SpeedTest -> dev.cluvex.zedsecure.ui.components.ProvidePageBack(null) {
