@@ -122,6 +122,7 @@ fun glassTabIcon(destination: TopDestination): ImageVector = when (destination) 
     TopDestination.Home -> GlassIcons.House
     TopDestination.Servers -> GlassIcons.Server
     TopDestination.Subscriptions -> GlassIcons.Cloud
+    TopDestination.Account -> GlassIcons.Person
     TopDestination.Vault -> GlassIcons.Lock
     TopDestination.SpeedTest -> GlassIcons.Gauge
     TopDestination.Map -> GlassIcons.MapFill

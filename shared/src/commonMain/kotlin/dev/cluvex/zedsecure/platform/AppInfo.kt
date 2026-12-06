@@ -7,6 +7,13 @@ object AppInfo {
     @Volatile
     var versionName: String = "3.0.9"
 
+    /**
+     * Brand/panel page shown by the "Account" tab. Blank keeps the tab in its
+     * "not configured" state instead of pointing at someone else's panel.
+     */
+    @Volatile
+    var accountUrl: String = "https://id.kraltech.ir"
+
     val userAgent: String get() = "ZedSecure/$versionName"
 }
 

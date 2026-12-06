@@ -1652,6 +1652,9 @@
     <string name="sb_network">网络</string>
     <string name="settings_group_notification">通知</string>
     <string name="nav_subs">订阅</string>
+    <string name="nav_account">账户</string>
+    <string name="account_not_configured">此版本未配置账户页面。</string>
+    <string name="account_open_browser">在浏览器中打开</string>
     <string name="nav_speed">测速</string>
     <string name="nav_map">地图</string>
     <string name="nav_logs">日志</string>

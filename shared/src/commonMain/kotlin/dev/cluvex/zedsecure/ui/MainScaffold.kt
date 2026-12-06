@@ -431,6 +431,10 @@ fun MainScaffold(
                     onActiveChanged = onActiveServerChanged,
                 )
                 TopDestination.Subscriptions -> dev.cluvex.zedsecure.ui.navigation.SubscriptionsTabPage(configRepository, innerPadding)
+                TopDestination.Account -> dev.cluvex.zedsecure.ui.account.AccountScreen(
+                    baseUrl = dev.cluvex.zedsecure.platform.AppInfo.accountUrl,
+                    innerPadding = innerPadding,
+                )
                 TopDestination.Logs -> dev.cluvex.zedsecure.ui.navigation.LogsTabPage(innerPadding)
                 TopDestination.SpeedTest -> dev.cluvex.zedsecure.ui.components.ProvidePageBack(null) {
                     dev.cluvex.zedsecure.ui.speedtest.SpeedTestScreen(

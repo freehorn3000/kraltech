@@ -1651,6 +1651,9 @@
     <string name="sb_network">Network</string>
     <string name="settings_group_notification">Notification</string>
     <string name="nav_subs">Subscriptions</string>
+    <string name="nav_account">Account</string>
+    <string name="account_not_configured">No account page is configured for this build.</string>
+    <string name="account_open_browser">Open in browser</string>
     <string name="nav_speed">Speed test</string>
     <string name="nav_map">Map</string>
     <string name="nav_logs">Logs</string>

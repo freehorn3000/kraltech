@@ -1652,6 +1652,9 @@
     <string name="sb_network">Сеть</string>
     <string name="settings_group_notification">Уведомление</string>
     <string name="nav_subs">Подписки</string>
+    <string name="nav_account">Аккаунт</string>
+    <string name="account_not_configured">В этой сборке страница аккаунта не настроена.</string>
+    <string name="account_open_browser">Открыть в браузере</string>
     <string name="nav_speed">Скорость</string>
     <string name="nav_map">Карта</string>
     <string name="nav_logs">Журнал</string>

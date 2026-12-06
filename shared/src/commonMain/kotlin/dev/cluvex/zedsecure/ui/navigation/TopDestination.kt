@@ -9,9 +9,11 @@ import dev.cluvex.zedsecure.shared.resources.ic_fill_alt_route
 import dev.cluvex.zedsecure.shared.resources.ic_fill_apps
 import dev.cluvex.zedsecure.shared.resources.ic_home
 import dev.cluvex.zedsecure.shared.resources.ic_map
+import dev.cluvex.zedsecure.shared.resources.ic_person
 import dev.cluvex.zedsecure.shared.resources.ic_settings
 import dev.cluvex.zedsecure.shared.resources.ic_speed
 import dev.cluvex.zedsecure.shared.resources.ic_sync
+import dev.cluvex.zedsecure.shared.resources.nav_account
 import dev.cluvex.zedsecure.shared.resources.nav_apps
 import dev.cluvex.zedsecure.shared.resources.nav_home
 import dev.cluvex.zedsecure.shared.resources.nav_locked
@@ -33,6 +35,7 @@ enum class TopDestination(
     Home(Res.string.nav_home, Res.drawable.ic_home, NavTab.Home),
     Servers(Res.string.nav_servers, Res.drawable.ic_dns, NavTab.Servers),
     Subscriptions(Res.string.nav_subs, Res.drawable.ic_sync, NavTab.Subscriptions),
+    Account(Res.string.nav_account, Res.drawable.ic_person, NavTab.Account),
     Vault(Res.string.nav_locked, Res.drawable.ic_encrypted, NavTab.Vault),
     SpeedTest(Res.string.nav_speed, Res.drawable.ic_speed, NavTab.SpeedTest),
     Map(Res.string.nav_map, Res.drawable.ic_map, NavTab.Map),
