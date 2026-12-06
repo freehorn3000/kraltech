@@ -333,7 +333,7 @@ class PanelClient(
                 if (plain) {
                     append(ch)
                 } else {
-                    ch.encodeToByteArray().forEach { b ->
+                    ch.toString().encodeToByteArray().forEach { b ->
                         append('%')
                         append(digits[(b.toInt() shr 4) and 0x0F])
                         append(digits[b.toInt() and 0x0F])
