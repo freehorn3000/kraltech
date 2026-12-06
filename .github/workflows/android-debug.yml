@@ -29,9 +29,21 @@ jobs:
         run: ./tools/get-cores.sh android arm64-v8a
 
       - name: Build debug APK (arm64 only)
-        run: ./gradlew :app:assembleDebug -PabiFilter=arm64-v8a
+        run: set -o pipefail && ./gradlew :app:assembleDebug -PabiFilter=arm64-v8a 2>&1 | tee build.log
+
+      # Keep the compiler output even when the build fails, so the failure can be read
+      # without repository admin rights.
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: build-log
+          path: build.log
+          retention-days: 7
+          if-no-files-found: ignore
 
       - name: Upload debug APK
+        if: success()
         uses: actions/upload-artifact@v7
         with:
           name: android-debug-apk-arm64
