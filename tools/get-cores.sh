@@ -48,9 +48,11 @@ pick() {
 case "$TARGET" in
   android)
     jni="$ROOT/app/src/main/jniLibs"
+    # Optional second argument: which ABIs to fetch, e.g. "arm64-v8a".
+    abis="${2:-arm64-v8a armeabi-v7a x86 x86_64}"
     mkdir -p "$ROOT/app/libs" "$jni"
     cp "$(fetch zedcore zedcore.aar)" "$ROOT/app/libs/zedcore.aar"
-    for abi in arm64-v8a armeabi-v7a x86 x86_64; do
+    for abi in $abis; do
       mkdir -p "$jni/$abi"
       for core in tor snispoof hev zedscan openconnect; do
         unzip -q -o "$(fetch "$core" "$core-android-$abi.zip")" -d "$jni/$abi"
@@ -58,6 +60,9 @@ case "$TARGET" in
     done
     unpack "$(fetch zeptun zeptun-android-jniLibs.zip)" "$CACHE/zeptun-android"
     cp -r "$CACHE/zeptun-android/jniLibs/." "$jni/"
+    for abi in arm64-v8a armeabi-v7a x86 x86_64; do
+      case " $abis " in *" $abi "*) ;; *) rm -rf "$jni/$abi" ;; esac
+    done
     find "$jni" -name '*.so' -exec chmod +x {} +
     ;;
   linux|linux-x86_64|linux-arm64)

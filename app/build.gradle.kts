@@ -16,6 +16,14 @@ val keystoreProperties = Properties().apply {
 }
 val hasReleaseKeystore = keystorePropertiesFile.exists()
 
+// Restrict the built ABIs, e.g. -PabiFilter=arm64-v8a (comma separated). Empty: all four.
+val abiFilter = providers.gradleProperty("abiFilter").orNull
+    ?.split(',')
+    ?.map { it.trim() }
+    ?.filter { it.isNotEmpty() }
+    ?.takeIf { it.isNotEmpty() }
+val defaultAbis = listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+
 android {
     namespace = "dev.cluvex.zedsecure"
 
@@ -82,7 +90,7 @@ android {
         abi {
             isEnable = !buildingBundle
             reset()
-            include("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+            include(*(abiFilter ?: defaultAbis).toTypedArray())
             isUniversalApk = false
         }
     }
