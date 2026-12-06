@@ -328,7 +328,9 @@ class PanelClient(
         val digits = "0123456789ABCDEF"
         return buildString {
             for (ch in name) {
-                if (ch in 'a'..'z' || ch in 'A'..'Z' || ch in '0'..'9' || ch in "-_.~") {
+                val plain = ch in 'a'..'z' || ch in 'A'..'Z' || ch in '0'..'9' ||
+                    ch == '-' || ch == '_' || ch == '.' || ch == '~'
+                if (plain) {
                     append(ch)
                 } else {
                     ch.encodeToByteArray().forEach { b ->
