@@ -15,7 +15,6 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,6 +39,7 @@ actual fun WebContent(
     val emit = rememberUpdatedState(onCanGoBackChanged)
     val allowedHost = remember(url) { runCatching { Uri.parse(url).host }.getOrNull() }
     var webView by remember { mutableStateOf<WebView?>(null) }
+    var loadedUrl by remember { mutableStateOf<String?>(null) }
 
     DisposableEffect(handle) {
         handle.onBack = {
@@ -102,12 +102,40 @@ actual fun WebContent(
                 override fun onPageFinished(view: WebView?, url: String?) {
                     emit.value(view?.canGoBack() == true)
                 }
+
+                override fun onReceivedError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    error: android.webkit.WebResourceError?,
+                ) {
+                    if (request?.isForMainFrame != true) return
+                    val code = error?.errorCode ?: 0
+                    val message = error?.description?.toString().orEmpty()
+                    val target = request.url?.toString().orEmpty()
+                    val html = """
+                        <html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head>
+                        <body style="font-family:sans-serif;padding:24px;line-height:1.6;color:#444">
+                        <h3 style="margin:0 0 8px">Could not load the account page</h3>
+                        <p style="margin:0 0 8px;word-break:break-all"><b>$target</b></p>
+                        <p style="margin:0;color:#888">$message ($code)</p>
+                        </body></html>
+                    """.trimIndent()
+                    view?.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+                }
             }
 
             webView = wv
+            loadedUrl = url
+            wv.loadUrl(if (url.startsWith("https://")) url else "about:blank")
             wv
         },
-        update = { emit.value(it.canGoBack()) },
+        update = {
+            if (loadedUrl != url) {
+                loadedUrl = url
+                it.loadUrl(if (url.startsWith("https://")) url else "about:blank")
+            }
+            emit.value(it.canGoBack())
+        },
         onRelease = {
             it.stopLoading()
             it.webChromeClient = null
@@ -118,10 +146,6 @@ actual fun WebContent(
         },
     )
 
-    LaunchedEffect(url) {
-        val wv = webView ?: return@LaunchedEffect
-        if (url.startsWith("https://")) wv.loadUrl(url) else wv.loadUrl("about:blank")
-    }
 }
 
 /**
