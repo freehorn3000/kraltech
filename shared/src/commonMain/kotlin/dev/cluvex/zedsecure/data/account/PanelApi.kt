@@ -106,13 +106,15 @@ class PanelClient(
      * calls without `x-requested-with` and treats a POST from no readable
      * origin as a cross-site request, so the origin/referer pair is set too.
      */
-    private fun panelHeaders(json: Boolean): Map<String, String> = buildMap {
+    private fun panelHeaders(json: Boolean, withOrigin: Boolean = true): Map<String, String> = buildMap {
         put("Accept", "application/json")
         put("Accept-Language", "fa-IR,fa;q=0.9,en;q=0.8")
         put("x-requested-with", "iline")
         put("User-Agent", AppInfo.userAgent)
-        put("Origin", panelOrigin())
-        put("Referer", panelOrigin() + "/")
+        if (withOrigin) {
+            put("Origin", panelOrigin())
+            put("Referer", panelOrigin() + "/")
+        }
         session.cookie?.takeIf { it.isNotBlank() }?.let { put("Cookie", it) }
         if (json) put("Content-Type", "application/json")
         csrfToken()?.let { put("x-csrf-token", it) }
@@ -133,20 +135,35 @@ class PanelClient(
         return PanelException(text, response.code)
     }
 
+    private suspend fun send(
+        method: String,
+        path: String,
+        body: String?,
+        withOrigin: Boolean,
+    ): Pair<HttpTextResponse, JsonObject?> {
+        val response = httpJson(
+            method = method,
+            url = url(path),
+            headers = panelHeaders(json = body != null, withOrigin = withOrigin),
+            body = body,
+        )
+        session.cookie = mergeCookies(session.cookie, response.headers["set-cookie"])
+        val root = runCatching { json.parseToJsonElement(response.body) }.getOrNull() as? JsonObject
+        return response to root
+    }
+
     private suspend fun call(
         method: String,
         path: String,
         body: String? = null,
     ): JsonObject {
-        val response = httpJson(
-            method = method,
-            url = url(path),
-            headers = panelHeaders(json = body != null),
-            body = body,
-        )
-        session.cookie = mergeCookies(session.cookie, response.headers["set-cookie"])
-        val payload = runCatching { json.parseToJsonElement(response.body) }.getOrNull()
-        val root = payload as? JsonObject
+        var (response, root) = send(method, path, body, withOrigin = true)
+        if (response.code == 403 && root?.obj("error")?.str("code") == "bad_origin") {
+            // The panel refused the origin we claim; ask again without one.
+            val retry = send(method, path, body, withOrigin = false)
+            response = retry.first
+            root = retry.second
+        }
         if (response.code !in 200..299 || root?.bool("ok") == false) {
             throw failure(response, root)
         }
