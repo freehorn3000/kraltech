@@ -1,5 +1,8 @@
 name: android-debug
 
+# A push that only adds an empty commit changes no file, so the path filters
+# below skip it: touch a real file when a rebuild is needed.
+
 on:
   push:
     branches: [ main ]
