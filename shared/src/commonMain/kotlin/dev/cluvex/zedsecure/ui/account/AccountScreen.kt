@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -94,6 +95,16 @@ fun AccountScreen(
 
     LaunchedEffect(controller) { controller.refresh() }
 
+    // صفحهٔ اکانت هر ۶۰ ثانیه خودکار به‌روزرسانی می‌شود.
+    LaunchedEffect(controller, ui.stage) {
+        if (ui.stage == AccountStage.Account) {
+            while (true) {
+                kotlinx.coroutines.delay(60_000)
+                controller.refresh()
+            }
+        }
+    }
+
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         Column(
             modifier = Modifier
@@ -105,6 +116,7 @@ fun AccountScreen(
         ) {
             AccountHeader(
                 signedIn = ui.stage != AccountStage.Login,
+                name = ui.name,
                 busy = ui.busy,
                 onRefresh = controller::refresh,
                 onLogout = controller::logout,
@@ -168,6 +180,7 @@ fun AccountScreen(
 @Composable
 private fun AccountHeader(
     signedIn: Boolean,
+    name: String,
     busy: Boolean,
     onRefresh: () -> Unit,
     onLogout: () -> Unit,
@@ -177,14 +190,20 @@ private fun AccountHeader(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (signedIn) {
-                TextButton(onClick = onLogout) { Text("خروج از حساب") }
-                TextButton(onClick = onRefresh) { Text("به‌روزرسانی") }
+        if (signedIn) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = onLogout,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                ) { Text("خروج") }
+                OutlinedButton(onClick = onRefresh) { Text("به‌روزرسانی") }
             }
         }
         Text(
-            text = "حساب من",
+            text = if (signedIn) "سلام ${name.ifBlank { "کاربر" }}" else "حساب من",
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
         )
@@ -408,15 +427,10 @@ private fun AccountBlock(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Button(onClick = onConnect, modifier = Modifier.fillMaxWidth()) {
-            Text("رفتن به صفحهٔ اتصال")
-        }
         OutlinedButton(onClick = onOrder, modifier = Modifier.fillMaxWidth()) {
             Text("سفارش اکانت جدید")
         }
     }
-
-    DailyUpdateCard(autoUpdate, onAutoUpdateChange)
 }
 
 @Composable

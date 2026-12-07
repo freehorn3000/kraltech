@@ -24,6 +24,7 @@ data class AccountUi(
     val error: String? = null,
     val notice: String? = null,
     val phone: String = "",
+    val name: String = "",
     val account: PanelAccount? = null,
     val subscription: PanelSubscription? = null,
     val catalog: PanelCatalog = PanelCatalog.EMPTY,
@@ -65,7 +66,7 @@ class AccountController(
         update { it.copy(stage = AccountStage.Loading, busy = true, error = null) }
         scope.launch {
             try {
-                client.me() ?: run {
+                val me = client.me() ?: run {
                     session.clear()
                     _state.value = AccountUi(stage = AccountStage.Login)
                     return@launch
@@ -78,6 +79,7 @@ class AccountController(
                 _state.value = AccountUi(
                     stage = AccountStage.Account,
                     phone = session.phone.orEmpty(),
+                    name = me.name?.takeIf { it.isNotBlank() } ?: session.phone.orEmpty(),
                     account = account,
                     subscription = subscription,
                     importedName = imported ?: _state.value.importedName,
