@@ -1,6 +1,9 @@
 name: android-release
 
 on:
+  # Temporary: lets a branch push surface a release failure in ci-log.
+  push:
+    branches: [ "ci-release" ]
   workflow_dispatch:
     inputs:
       signing_key:
