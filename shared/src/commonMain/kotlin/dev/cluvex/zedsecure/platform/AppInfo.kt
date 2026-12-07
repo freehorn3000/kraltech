@@ -5,7 +5,7 @@ import kotlin.random.Random
 
 object AppInfo {
     @Volatile
-    var versionName: String = "3.0.9"
+    var versionName: String = "3.2.1"
 
     /**
      * Brand/panel page shown by the "Account" tab. Blank keeps the tab in its

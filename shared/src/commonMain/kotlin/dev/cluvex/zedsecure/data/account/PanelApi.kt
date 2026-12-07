@@ -158,8 +158,9 @@ class PanelClient(
         body: String? = null,
     ): JsonObject {
         var (response, root) = send(method, path, body, withOrigin = true)
-        if (response.code == 403 && root?.obj("error")?.str("code") == "bad_origin") {
-            // The panel refused the origin we claim; ask again without one.
+        if (response.code == 403) {
+            // Native clients sometimes cannot control Origin/Referer; the panel
+            // accepts a request that carries neither, so retry once without them.
             val retry = send(method, path, body, withOrigin = false)
             response = retry.first
             root = retry.second
@@ -313,23 +314,33 @@ class PanelClient(
         @Suppress("UNUSED_PARAMETER") mime: String,
         bytes: ByteArray,
     ): String {
-        val headers = buildMap {
+        fun buildHeaders(withOrigin: Boolean): Map<String, String> = buildMap {
             put("Accept", "application/json")
             put("x-requested-with", "iline")
             put("User-Agent", AppInfo.userAgent)
-            put("Origin", panelOrigin())
-            put("Referer", panelOrigin() + "/")
+            if (withOrigin) {
+                put("Origin", panelOrigin())
+                put("Referer", panelOrigin() + "/")
+            }
             put("x-file-name", encodeFileName(fileName.ifBlank { "receipt.jpg" }))
             put("x-file-purpose", "receipt")
             session.cookie?.takeIf { it.isNotBlank() }?.let { put("Cookie", it) }
             csrfToken()?.let { put("x-csrf-token", it) }
         }
-        val response = httpPostBinary(
+        var response = httpPostBinary(
             url = url("/api/files"),
-            headers = headers,
+            headers = buildHeaders(withOrigin = true),
             contentType = "application/octet-stream",
             body = bytes,
         )
+        if (response.code == 403) {
+            response = httpPostBinary(
+                url = url("/api/files"),
+                headers = buildHeaders(withOrigin = false),
+                contentType = "application/octet-stream",
+                body = bytes,
+            )
+        }
         session.cookie = mergeCookies(session.cookie, response.headers["set-cookie"])
         val root = runCatching { json.parseToJsonElement(response.body) }.getOrNull() as? JsonObject
         if (response.code !in 200..299 || root?.bool("ok") == false) throw failure(response, root)
