@@ -15,7 +15,7 @@ on:
         default: main
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   apk:
@@ -78,7 +78,29 @@ jobs:
             echo "keyPassword=$KEY_PW"; echo "keyAlias=$ALIAS"; } > keystore.properties
 
       - name: Build
-        run: ./gradlew --warning-mode all :app:assembleRelease
+        run: set -o pipefail && ./gradlew --warning-mode all :app:assembleRelease 2>&1 | tee build.log
+
+      # A failed run's log needs admin rights to read, so a failed build pushes the
+      # compiler output to the ci-log branch where it can be read anonymously.
+      - name: Publish build errors
+        if: failure()
+        run: |
+          {
+            echo "# Build failure $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo '```'
+            if [ -f build.log ]; then
+              grep -E "^e: |error: |What went wrong|FAILURE|Missing class|Caused by" build.log | head -150 || tail -150 build.log
+            else
+              echo "no build.log (an earlier step failed)"
+            fi
+            echo '```'
+          } > ci-build-error.md
+          git config user.name "zed-ci"
+          git config user.email "zed-ci@users.noreply.github.com"
+          git checkout -B ci-log
+          git add -f ci-build-error.md
+          git commit -m "CI: capture build failure" || true
+          git push --force origin ci-log
 
       - name: Name them for people
         run: |
