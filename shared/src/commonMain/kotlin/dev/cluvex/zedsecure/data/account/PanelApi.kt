@@ -59,6 +59,7 @@ data class PanelAccount(
     val hoursLeft: Int,
     val ended: Boolean,
     val live: Boolean,
+    val walletBalanceIrial: Long? = null,
 ) {
     val active: Boolean get() = hasAccount && !ended
 }
@@ -206,7 +207,7 @@ class PanelClient(
         val root = call("GET", "/api/vpn/account/live")
         val body = root.obj("account") ?: root
         if (body.bool("hasAccount") == false) {
-            return PanelAccount(false, 0.0, 0.0, 0.0, 0, 0, ended = true, live = false)
+            return PanelAccount(false, 0.0, 0.0, 0.0, 0, 0, ended = true, live = false, walletBalanceIrial = body.num("wallet_balance", "walletBalance", "balance", "wallet")?.toLong())
         }
         val has = body.bool("hasAccount") ?: (body.num("volume_gb") != null)
         if (!has) return null
@@ -219,6 +220,7 @@ class PanelClient(
             hoursLeft = (body.num("hours_left") ?: 0.0).toInt(),
             ended = body.bool("ended") ?: false,
             live = body.bool("live") ?: false,
+            walletBalanceIrial = body.num("wallet_balance", "walletBalance", "balance", "wallet")?.toLong(),
         )
     }
 

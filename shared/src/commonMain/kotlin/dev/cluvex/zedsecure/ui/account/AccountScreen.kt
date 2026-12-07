@@ -141,6 +141,7 @@ fun AccountScreen(
                     onRefresh = controller::refresh,
                     onOrder = controller::openOrder,
                     onConnect = onActiveChanged,
+                    onChargeWallet = { platform.openUri(dev.cluvex.zedsecure.platform.AppInfo.accountUrl) },
                 )
 
                 AccountStage.Order -> OrderBlock(
@@ -290,6 +291,7 @@ private fun AccountBlock(
     onRefresh: () -> Unit,
     onOrder: () -> Unit,
     onConnect: () -> Unit,
+    onChargeWallet: () -> Unit = {},
 ) {
     val account = ui.account
     if (account == null) {
@@ -427,8 +429,33 @@ private fun AccountBlock(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        OutlinedButton(onClick = onOrder, modifier = Modifier.fillMaxWidth()) {
-            Text("سفارش اکانت جدید")
+    }
+
+    val accountEndedOrExhausted = account.ended || account.usedGb >= account.volumeGb || account.daysLeft <= 0
+    if (accountEndedOrExhausted) {
+        Button(onClick = onOrder, modifier = Modifier.fillMaxWidth()) {
+            Text(if (account.ended) "تمدید اکانت (دورهٔ جدید)" else "تمدید حجم / زمان")
+        }
+    }
+
+    Card {
+        Text(
+            text = "کیف پول — طرح مصرفی",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+        )
+        val balance = ui.walletBalanceIrial
+        KeyValue(
+            "موجودی",
+            if (balance != null) "${fa(grouped(balance))} تومان" else "—",
+        )
+        Text(
+            text = "در این طرح هر چه مصرف کنید، از کیف پول کم می‌شود. شارژ کیف پول از پنل سایت انجام می‌شود.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Button(onClick = onChargeWallet, modifier = Modifier.fillMaxWidth()) {
+            Text("شارژ کیف پول")
         }
     }
 }

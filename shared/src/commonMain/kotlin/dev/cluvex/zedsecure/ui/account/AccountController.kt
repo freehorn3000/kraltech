@@ -26,6 +26,7 @@ data class AccountUi(
     val phone: String = "",
     val name: String = "",
     val account: PanelAccount? = null,
+    val walletBalanceIrial: Long? = null,
     val subscription: PanelSubscription? = null,
     val catalog: PanelCatalog = PanelCatalog.EMPTY,
     val volumeGb: Int? = null,
@@ -83,6 +84,7 @@ class AccountController(
                     account = account,
                     subscription = subscription,
                     importedName = imported ?: _state.value.importedName,
+                    walletBalanceIrial = account?.walletBalanceIrial,
                 )
             } catch (e: PanelException) {
                 if (e.code == 401) {
