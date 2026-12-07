@@ -92,7 +92,10 @@ jobs:
             echo "# Build failure $(date -u +%Y-%m-%dT%H:%M:%SZ)"
             echo '```'
             if [ -f build.log ]; then
-              grep -E "^e: |error: |What went wrong|FAILURE|Missing class|Caused by" build.log | head -150 || tail -150 build.log
+              echo '--- matches ---'
+              grep -E "^e: |error: |What went wrong|FAILURE|Missing class|Caused by" build.log | head -150 || true
+              echo '--- last 200 lines ---'
+              tail -200 build.log
             else
               echo "no build.log (an earlier step failed)"
             fi
