@@ -1,9 +1,6 @@
 name: android-release
 
 on:
-  # Temporary: lets a branch push surface a release failure in ci-log.
-  push:
-    branches: [ "ci-release" ]
   workflow_dispatch:
     inputs:
       signing_key:
@@ -71,9 +68,13 @@ jobs:
         run: |
           umask 077
           if [ "$USE_PLAY" = "true" ]; then
+            [ -n "$PLAY_KEYSTORE_BASE64" ] && [ -n "$PLAY_KEY_ALIAS" ] \
+              || { echo "::error::PLAY_KEYSTORE_BASE64/PLAY_KEY_ALIAS are not set on this repository; add the signing secrets (or dispatch with signing_key=upload)"; exit 1; }
             printf '%s' "$PLAY_KEYSTORE_BASE64" | base64 -d > release.keystore
             STORE_PW="$PLAY_KEYSTORE_PASSWORD"; KEY_PW="$PLAY_KEY_PASSWORD"; ALIAS="$PLAY_KEY_ALIAS"
           else
+            [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEY_ALIAS" ] \
+              || { echo "::error::KEYSTORE_BASE64/KEY_ALIAS are not set on this repository; add the signing secrets"; exit 1; }
             printf '%s' "$KEYSTORE_BASE64" | base64 -d > release.keystore
             STORE_PW="$KEYSTORE_PASSWORD"; KEY_PW="$KEY_PASSWORD"; ALIAS="$KEY_ALIAS"
           fi
