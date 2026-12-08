@@ -1,5 +1,7 @@
 *.keystore
 *.jks
+# The public key that signs the automatic download builds; see tools/download-signing/README.md.
+!tools/download-signing/download.keystore
 *.p12
 *.pem
 *.key

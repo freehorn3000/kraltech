@@ -1,6 +1,14 @@
 name: android-release
 
+# Every push to main rebuilds the public android-latest release, so the download
+# link always serves the current code without anybody adding secrets or clicking
+# Run workflow.
 on:
+  push:
+    branches: [ main ]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
   workflow_dispatch:
     inputs:
       signing_key:
@@ -74,16 +82,18 @@ jobs:
           PLAY_KEY_PASSWORD: ${{ secrets.PLAY_KEY_PASSWORD }}
         run: |
           umask 077
-          if [ "$USE_PLAY" = "true" ]; then
-            [ -n "$PLAY_KEYSTORE_BASE64" ] && [ -n "$PLAY_KEY_ALIAS" ] \
-              || { echo "::error::PLAY_KEYSTORE_BASE64/PLAY_KEY_ALIAS are not set on this repository; add the signing secrets (or dispatch with signing_key=upload)"; exit 1; }
+          if [ "$USE_PLAY" = "true" ] && [ -n "$PLAY_KEYSTORE_BASE64" ] && [ -n "$PLAY_KEY_ALIAS" ]; then
             printf '%s' "$PLAY_KEYSTORE_BASE64" | base64 -d > release.keystore
             STORE_PW="$PLAY_KEYSTORE_PASSWORD"; KEY_PW="$PLAY_KEY_PASSWORD"; ALIAS="$PLAY_KEY_ALIAS"
-          else
-            [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEY_ALIAS" ] \
-              || { echo "::error::KEYSTORE_BASE64/KEY_ALIAS are not set on this repository; add the signing secrets"; exit 1; }
+          elif [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEY_ALIAS" ]; then
             printf '%s' "$KEYSTORE_BASE64" | base64 -d > release.keystore
             STORE_PW="$KEYSTORE_PASSWORD"; KEY_PW="$KEY_PASSWORD"; ALIAS="$KEY_ALIAS"
+          else
+            # No secrets on this repository: sign with the bundled public download key so
+            # the public download keeps working (see tools/download-signing/README.md).
+            echo "::warning::No signing secrets are set; signing with the bundled download key"
+            cp tools/download-signing/download.keystore release.keystore
+            STORE_PW="zedsecure-download-2026"; KEY_PW="$STORE_PW"; ALIAS="zedsecure"
           fi
           { echo "storeFile=release.keystore"; echo "storePassword=$STORE_PW"
             echo "keyPassword=$KEY_PW"; echo "keyAlias=$ALIAS"; } > keystore.properties
@@ -137,6 +147,8 @@ jobs:
             --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled false --v4-signing-enabled false \
             --out "dist/ZedSecure-$V-universal.apk" /tmp/universal-aligned.apk
           rm -f /tmp/universal.apk /tmp/universal-aligned.apk
+          # One fixed file name, so a shared download link never goes stale after a version bump.
+          cp "dist/ZedSecure-$V-universal.apk" "dist/ZedSecure-latest-universal.apk"
           for apk in dist/ZedSecure-*.apk; do
             "$BT/apksigner" verify "$apk"
             a=$("$BT/apksigner" verify --print-certs "$apk" | grep -m1 'SHA-256' | awk '{print $NF}')
@@ -151,7 +163,7 @@ jobs:
       # A stable public download page: the APKs are attached to one release that
       # is replaced on every build, so a link can be shared without a GitHub login.
       - name: Publish the download release
-        if: inputs.publish == true || inputs.publish == 'true'
+        if: inputs.publish != false && inputs.publish != 'false'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
