@@ -16,7 +16,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-enum class AccountStage { Loading, Login, Account, Order, Pending }
+enum class AccountStage { Loading, Login, Account, Order, Pending, Success }
 
 data class AccountUi(
     val stage: AccountStage = AccountStage.Loading,
@@ -241,12 +241,12 @@ class AccountController(
                     val name = importLink(subscription.link)
                     val account = runCatching { client.account() }.getOrNull()
                     _state.value = _state.value.copy(
-                        stage = AccountStage.Account,
+                        stage = AccountStage.Success,
                         busy = false,
                         account = account,
                         subscription = subscription,
                         importedName = name,
-                        notice = "اکانت ایجاد شد و لینک اتصال خودکار در برنامه ثبت شد",
+                        notice = null,
                     )
                     onImported()
                 } else {
@@ -256,6 +256,12 @@ class AccountController(
                 update { it.copy(busy = false, error = e.message ?: "بررسی وضعیت انجام نشد") }
             }
         }
+    }
+
+    /** Closes the activation screen and returns to the live account. */
+    fun openDashboard() {
+        update { it.copy(stage = AccountStage.Account) }
+        refresh()
     }
 
     fun logout() {

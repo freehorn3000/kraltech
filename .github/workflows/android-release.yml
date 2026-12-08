@@ -8,11 +8,18 @@ on:
         type: choice
         default: main
         options: [main, upload]
+      publish:
+        description: "Also publish a public download release (android-latest)"
+        type: boolean
+        default: true
   workflow_call:
     inputs:
       signing_key:
         type: string
         default: main
+      publish:
+        type: string
+        default: "true"
 
 permissions:
   contents: write
@@ -140,6 +147,22 @@ jobs:
             || { echo "::error::the universal APK does not carry both ARM ABIs"; exit 1; }
           ( cd dist && sha256sum ZedSecure-*.apk > SHA256SUMS-android.txt )
           ls -l dist
+
+      # A stable public download page: the APKs are attached to one release that
+      # is replaced on every build, so a link can be shared without a GitHub login.
+      - name: Publish the download release
+        if: inputs.publish == true || inputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          V='${{ steps.v.outputs.name }}'
+          gh release delete android-latest --yes --cleanup-tag 2>/dev/null || true
+          gh release create android-latest dist/ZedSecure-*.apk dist/SHA256SUMS-android.txt \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "ZedSecure $V — دانلود اندروید" \
+            --notes "نسخهٔ $V. فایل universal برای همهٔ گوشی‌ها مناسب است." \
+            --latest=false
 
       - name: Forget the key
         if: always()

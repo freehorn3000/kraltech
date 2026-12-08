@@ -1,9 +1,11 @@
 package dev.cluvex.zedsecure.ui.account
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,19 +17,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -40,21 +38,50 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.cluvex.zedsecure.data.account.PanelClient
 import dev.cluvex.zedsecure.data.account.PanelSession
 import dev.cluvex.zedsecure.data.config.ConfigRepository
+import dev.cluvex.zedsecure.platform.AppInfo
 import dev.cluvex.zedsecure.shared.resources.Res
 import dev.cluvex.zedsecure.shared.resources.account_not_configured
 import dev.cluvex.zedsecure.ui.platform.LocalPlatform
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
+
+/* ---------------------------------------------------------------- palette -- */
+
+private val BgTop = Color(0xFF0B0716)
+private val BgBottom = Color(0xFF170D2C)
+private val CardBg = Color(0xFF171029)
+private val CardBgSoft = Color(0xFF201635)
+private val Purple = Color(0xFF5B2BB5)
+private val PurpleSoft = Color(0xFF7B3FE4)
+private val Lime = Color(0xFFC9F53D)
+private val LimeDeep = Color(0xFF9BD10F)
+private val Ink = Color(0xFF10130A)
+private val TextMain = Color(0xFFF3EFFF)
+private val TextMuted = Color(0xFF9C93B8)
+private val FieldBg = Color(0xFF1E1633)
+private val Danger = Color(0xFFE9576A)
+private val Good = Color(0xFF2ECC71)
 
 @Composable
 fun AccountScreen(
@@ -73,7 +100,7 @@ fun AccountScreen(
         ) {
             Text(
                 text = stringResource(Res.string.account_not_configured),
-                style = MaterialTheme.typography.bodyMedium,
+                style = TextStyle(color = TextMuted, fontSize = 14.sp),
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(32.dp),
             )
@@ -105,125 +132,107 @@ fun AccountScreen(
         }
     }
 
+    // در انتظار تأیید مدیر، وضعیت هر ۳۰ ثانیه خودکار بررسی می‌شود.
+    LaunchedEffect(controller, ui.stage) {
+        if (ui.stage == AccountStage.Pending) {
+            while (true) {
+                kotlinx.coroutines.delay(30_000)
+                controller.checkApproval(
+                    onImported = {
+                        onActiveChanged()
+                        onLinkImported()
+                    },
+                )
+            }
+        }
+    }
+
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+                .background(Brush.verticalGradient(listOf(BgTop, BgBottom))),
         ) {
-            AccountHeader(
-                signedIn = ui.stage != AccountStage.Login,
-                name = ui.name,
-                busy = ui.busy,
-                onRefresh = controller::refresh,
-                onLogout = controller::logout,
-            )
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                ui.error?.let { MessageCard(text = it, accent = Danger) }
+                ui.notice?.let { MessageCard(text = it, accent = Lime) }
 
-            ui.error?.let { MessageCard(text = it, accent = MaterialTheme.colorScheme.error) }
-            ui.notice?.let { MessageCard(text = it, accent = MaterialTheme.colorScheme.primary) }
+                when (ui.stage) {
+                    AccountStage.Loading -> LoadingBlock()
 
-            when (ui.stage) {
-                AccountStage.Loading -> LoadingBlock()
+                    AccountStage.Login -> LoginBlock(
+                        phone = ui.phone,
+                        busy = ui.busy,
+                        onLogin = controller::login,
+                        onOpenPanel = { platform.openUri(AppInfo.accountUrl) },
+                    )
 
-                AccountStage.Login -> LoginBlock(
-                    phone = ui.phone,
-                    busy = ui.busy,
-                    onLogin = controller::login,
-                )
+                    AccountStage.Account -> DashboardBlock(
+                        ui = ui,
+                        autoUpdate = autoUpdate,
+                        onAutoUpdateChange = onAutoUpdateChange,
+                        onRefresh = controller::refresh,
+                        onLogout = controller::logout,
+                        onOrder = controller::openOrder,
+                        onConnect = onActiveChanged,
+                    )
 
-                AccountStage.Account -> AccountBlock(
-                    ui = ui,
-                    autoUpdate = autoUpdate,
-                    onAutoUpdateChange = onAutoUpdateChange,
-                    onRefresh = controller::refresh,
-                    onOrder = controller::openOrder,
-                    onConnect = onActiveChanged,
-                    onChargeWallet = { platform.openUri(dev.cluvex.zedsecure.platform.AppInfo.accountUrl) },
-                )
+                    AccountStage.Order -> PackagesBlock(
+                        ui = ui,
+                        onPick = controller::pick,
+                        onSubmit = controller::submitOrder,
+                        onCancel = controller::closeOrder,
+                    )
 
-                AccountStage.Order -> OrderBlock(
-                    ui = ui,
-                    onPick = controller::pick,
-                    onSubmit = controller::submitOrder,
-                    onCancel = controller::closeOrder,
-                )
+                    AccountStage.Pending -> PaymentBlock(
+                        ui = ui,
+                        onPick = {
+                            scope.launch {
+                                val picked = platform.pickFileBytes()
+                                if (picked != null) controller.pickReceipt(picked.name, picked.bytes)
+                            }
+                        },
+                        onClearPick = controller::clearReceipt,
+                        onPay = controller::submitPayment,
+                        onCheck = {
+                            controller.checkApproval(
+                                onImported = {
+                                    onActiveChanged()
+                                    onLinkImported()
+                                },
+                            )
+                        },
+                        onBack = controller::refresh,
+                    )
 
-                AccountStage.Pending -> PendingBlock(
-                    ui = ui,
-                    onPick = {
-                        scope.launch {
-                            val picked = platform.pickFileBytes()
-                            if (picked != null) controller.pickReceipt(picked.name, picked.bytes)
-                        }
-                    },
-                    onClearPick = controller::clearReceipt,
-                    onPay = controller::submitPayment,
-                    onCheck = {
-                        controller.checkApproval(
-                            onImported = {
-                                onActiveChanged()
-                                onLinkImported()
-                            },
-                        )
-                    },
-                    onBack = controller::refresh,
-                )
+                    AccountStage.Success -> SuccessBlock(
+                        ui = ui,
+                        onHome = controller::openDashboard,
+                    )
+                }
+
+                Spacer(Modifier.height(6.dp))
             }
-
-            Spacer(Modifier.height(8.dp))
         }
     }
 }
 
-@Composable
-private fun AccountHeader(
-    signedIn: Boolean,
-    name: String,
-    busy: Boolean,
-    onRefresh: () -> Unit,
-    onLogout: () -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        if (signedIn) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = onLogout,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
-                    ),
-                ) { Text("خروج") }
-                OutlinedButton(onClick = onRefresh) { Text("به‌روزرسانی") }
-            }
-        }
-        Text(
-            text = if (signedIn) "سلام ${name.ifBlank { "کاربر" }}" else "حساب من",
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-        )
-    }
-    if (busy) {
-        Box(Modifier.fillMaxWidth()) {
-            CircularProgressIndicator(modifier = Modifier.size(18.dp).align(Alignment.CenterEnd))
-        }
-    }
-}
+/* ----------------------------------------------------------------- blocks -- */
 
 @Composable
 private fun LoadingBlock() {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
+    Box(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        CircularProgressIndicator(modifier = Modifier.size(22.dp))
+        CircularProgressIndicator(color = Lime, modifier = Modifier.size(26.dp))
     }
 }
 
@@ -232,108 +241,109 @@ private fun LoginBlock(
     phone: String,
     busy: Boolean,
     onLogin: (String, String) -> Unit,
+    onOpenPanel: () -> Unit,
 ) {
     var phoneText by rememberSaveable(phone) { mutableStateOf(phone) }
     var password by rememberSaveable { mutableStateOf("") }
 
-    Card {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(top = 18.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        ZLogo(size = 92)
         Text(
-            text = "ورود به حساب",
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.fillMaxWidth(),
-            textAlign = TextAlign.Start,
+            text = "ZedSecure",
+            style = TextStyle(color = TextMain, fontSize = 30.sp, fontWeight = FontWeight.Bold),
         )
         Text(
-            text = "با همان شماره و رمزی که در سایت آی‌لاین ثبت‌نام کرده‌اید وارد شوید.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.fillMaxWidth(),
-            textAlign = TextAlign.Start,
+            text = "اتصال سریع و امن به اینترنت",
+            style = TextStyle(color = TextMuted, fontSize = 13.sp),
         )
-        OutlinedTextField(
+        Spacer(Modifier.height(10.dp))
+
+        DarkField(
             value = phoneText,
-            onValueChange = { phoneText = it },
-            label = { Text("شماره تلفن") },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-            modifier = Modifier.fillMaxWidth(),
+            onChange = { phoneText = it },
+            placeholder = "شماره موبایل",
+            keyboardType = KeyboardType.Phone,
         )
-        OutlinedTextField(
+        DarkField(
             value = password,
-            onValueChange = { password = it },
-            label = { Text("رمز عبور") },
-            singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            modifier = Modifier.fillMaxWidth(),
+            onChange = { password = it },
+            placeholder = "رمز عبور",
+            keyboardType = KeyboardType.Password,
+            password = true,
         )
-        Button(
-            onClick = { onLogin(phoneText, password) },
-            enabled = !busy,
+
+        LimeButton(text = "ورود  ←", enabled = !busy) { onLogin(phoneText, password) }
+
+        Row(
             modifier = Modifier.fillMaxWidth(),
-        ) { Text("ورود") }
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "فراموشی رمز عبور؟",
+                style = TextStyle(color = TextMuted, fontSize = 12.sp),
+                modifier = Modifier.clickable { onOpenPanel() },
+            )
+            Text(
+                text = "ثبت نام کاربر جدید",
+                style = TextStyle(color = Lime, fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                modifier = Modifier.clickable { onOpenPanel() },
+            )
+        }
+
         Text(
             text = "رمز روی گوشی ذخیره نمی‌شود؛ فقط نشست ورود نگه داشته می‌شود.",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.fillMaxWidth(),
-            textAlign = TextAlign.Start,
+            style = TextStyle(color = TextMuted, fontSize = 10.sp),
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
         )
     }
 }
 
 @Composable
-private fun AccountBlock(
+private fun DashboardBlock(
     ui: AccountUi,
     autoUpdate: Boolean,
     onAutoUpdateChange: (Boolean) -> Unit,
     onRefresh: () -> Unit,
+    onLogout: () -> Unit,
     onOrder: () -> Unit,
     onConnect: () -> Unit,
-    onChargeWallet: () -> Unit = {},
 ) {
+    var showDetails by rememberSaveable { mutableStateOf(false) }
+
+    TopBar(
+        title = "سلام ${ui.name.ifBlank { "کاربر" }}",
+        busy = ui.busy,
+        onRefresh = onRefresh,
+        onLogout = onLogout,
+    )
+
     val account = ui.account
     if (account == null) {
-        Card {
+        DarkCard {
             Text(
                 text = "وضعیت اکانت از پنل خوانده نشد",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
+                style = TextStyle(color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.Bold),
             )
             Text(
                 text = "اتصال به پنل را بررسی کنید و دوباره به‌روزرسانی بزنید.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = TextStyle(color = TextMuted, fontSize = 12.sp),
             )
-            OutlinedButton(onClick = onRefresh, modifier = Modifier.fillMaxWidth()) {
-                Text("به‌روزرسانی")
-            }
+            LimeButton(text = "به‌روزرسانی", enabled = !ui.busy, onClick = onRefresh)
         }
         return
     }
 
     if (!account.active) {
-        Card {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = "غیرفعال",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.error,
-                )
-                Text(
-                    text = fa(ui.phone),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+        StatusChip(active = false)
+        DarkCard {
             Text(
                 text = "اکانتی روی این شماره فعال نیست",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
+                style = TextStyle(color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.Bold),
             )
             Text(
                 text = if (account.ended) {
@@ -341,219 +351,273 @@ private fun AccountBlock(
                 } else {
                     "سفارش جدید ثبت کنید؛ بعد از تأیید مدیر، لینک اتصال خودکار در برنامه ثبت می‌شود."
                 },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = TextStyle(color = TextMuted, fontSize = 12.sp),
             )
-            Button(onClick = onOrder, modifier = Modifier.fillMaxWidth()) {
-                Text("سفارش اکانت جدید")
-            }
-            OutlinedButton(onClick = onRefresh, modifier = Modifier.fillMaxWidth()) {
-                Text("بازخوانی وضعیت")
-            }
+            LimeButton(text = "ثبت سفارش جدید  🛒", enabled = !ui.busy, onClick = onOrder)
+            PurpleButton(text = "بازخوانی وضعیت", enabled = !ui.busy, onClick = onRefresh)
         }
-        DailyUpdateCard(autoUpdate, onAutoUpdateChange)
+        BestPlanCard(ui)
         return
     }
 
-    val totalGb = account.volumeGb
-    val usedGb = account.usedGb
-    val percent = account.usedPct.coerceIn(0.0, 100.0)
+    StatusChip(active = true)
 
-    Card {
+    val remainingGb = (account.volumeGb - account.usedGb).coerceAtLeast(0.0)
+    val usedPct = if (account.volumeGb <= 0.0) 0.0 else (account.usedGb / account.volumeGb * 100.0)
+
+    Gauge(
+        remainingGb = remainingGb,
+        usedPct = usedPct,
+    )
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        StatCard(
+            title = "زمان باقی مانده",
+            value = "${fa(account.daysLeft.toString())} روز",
+            modifier = Modifier.weight(1f),
+        )
+        StatCard(
+            title = "حجم مصرف شده",
+            value = "${fa(num(account.usedGb))} GB",
+            modifier = Modifier.weight(1f),
+        )
+    }
+
+    LimeButton(text = "⚡  اتصال به اینترنت", enabled = true, onClick = onConnect)
+
+    val endedOrExhausted = account.ended || account.usedGb >= account.volumeGb || account.daysLeft <= 0
+    if (endedOrExhausted) {
+        PurpleButton(
+            text = if (account.ended) "تمدید اشتراک (دورهٔ جدید)" else "تمدید حجم / زمان",
+            enabled = !ui.busy,
+            onClick = onOrder,
+        )
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { showDetails = !showDetails }
+            .padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "مشاهده جزئیات",
+            style = TextStyle(color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+        )
+        Text(
+            text = if (showDetails) "▴" else "▾",
+            style = TextStyle(color = TextMuted, fontSize = 14.sp),
+        )
+    }
+
+    if (showDetails) {
+        DetailsCard(ui = ui, account = account)
+        DarkCard {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Switch(
+                    checked = autoUpdate,
+                    onCheckedChange = onAutoUpdateChange,
+                    colors = SwitchDefaults.colors(checkedThumbColor = Ink, checkedTrackColor = Lime),
+                )
+                Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                    Text(
+                        text = "به‌روزرسانی روزانه لینک",
+                        style = TextStyle(color = TextMain, fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+                    )
+                    Text(
+                        text = "هر ۲۴ ساعت یک‌بار لینک اشتراک تازه می‌شود",
+                        style = TextStyle(color = TextMuted, fontSize = 11.sp),
+                        textAlign = TextAlign.End,
+                    )
+                }
+            }
+        }
+    }
+
+    BestPlanCard(ui)
+}
+
+@Composable
+private fun DetailsCard(ui: AccountUi, account: dev.cluvex.zedsecure.data.account.PanelAccount) {
+    val link = ui.subscription?.takeIf { it.has && it.link.isNotBlank() }
+    DarkCard {
+        Text(
+            text = "اطلاعات حساب",
+            style = TextStyle(color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.Bold),
+        )
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                text = "اکانت پرسرعت",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = if (account.ended) "غیرفعال" else "فعال",
+                style = TextStyle(color = if (account.ended) Danger else Good, fontSize = 12.sp),
             )
-            Text(
-                text = if (account.ended) "منقضی" else "فعال",
-                style = MaterialTheme.typography.labelMedium,
-                color = if (account.ended) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-            )
+            Text(text = "وضعیت", style = TextStyle(color = TextMuted, fontSize = 12.sp))
         }
-        Text(
-            text = "${fa(num(totalGb))} گیگابایت، ${fa(account.daysLeft.toString())} روز",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(8.dp)
-                .background(
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    shape = RoundedCornerShape(4.dp),
-                ),
-            contentAlignment = Alignment.CenterEnd,
-        ) {
-            val fill = (percent / 100.0).coerceIn(0.0, 1.0).toFloat()
-            if (fill > 0f) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(fill)
-                        .height(8.dp)
-                        .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(4.dp)),
-                )
-            }
-        }
-        KeyValue("مصرف‌شده", "${fa(num(usedGb))} از ${fa(num(totalGb))} گیگابایت")
-        KeyValue("زمان باقی‌مانده", "${fa(account.daysLeft.toString())} روز و ${fa(account.hoursLeft.toString())} ساعت")
-    }
-
-    val link = ui.subscription?.takeIf { it.has && it.link.isNotBlank() }
-    Card {
-        if (link != null) {
-            Text(
-                text = "لینک اشتراک در برنامه ثبت شد",
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-                text = "گروه «انتخاب خودکار» این اکانت فعال است؛ برنامه خودش سرور سالم را انتخاب می‌کند.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        } else {
-            Text(
-                text = "لینک اتصال هنوز از پنل خوانده نشده",
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-                text = "اگر اکانت تازه ایجاد شده، چند دقیقه بعد از تأیید مدیر خودکار ثبت می‌شود.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-
-    val accountEndedOrExhausted = account.ended || account.usedGb >= account.volumeGb || account.daysLeft <= 0
-    if (accountEndedOrExhausted) {
-        Button(onClick = onOrder, modifier = Modifier.fillMaxWidth()) {
-            Text(if (account.ended) "تمدید اکانت (دورهٔ جدید)" else "تمدید حجم / زمان")
-        }
-    }
-
-    Card {
-        Text(
-            text = "کیف پول — طرح مصرفی",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-        )
-        val balance = ui.walletBalanceIrial
-        KeyValue(
-            "موجودی",
-            if (balance != null) "${fa(grouped(balance))} تومان" else "—",
+        InfoRow("حجم باقی مانده", "${fa(num((account.volumeGb - account.usedGb).coerceAtLeast(0.0)))} GB")
+        InfoRow("حجم مصرف شده", "${fa(num(account.usedGb))} GB از ${fa(num(account.volumeGb))} GB")
+        InfoRow("زمان باقی مانده", "${fa(account.daysLeft.toString())} روز و ${fa(account.hoursLeft.toString())} ساعت")
+        InfoRow(
+            "کیف پول",
+            ui.walletBalanceIrial?.let { "${fa(grouped(it))} تومان" } ?: "—",
         )
         Text(
-            text = "در این طرح هر چه مصرف کنید، از کیف پول کم می‌شود. شارژ کیف پول از پنل سایت انجام می‌شود.",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            text = if (link != null) {
+                "لینک اشتراک در برنامه ثبت شد؛ گروه «انتخاب خودکار» این اکانت فعال است."
+            } else {
+                "لینک اتصال هنوز از پنل خوانده نشده؛ بعد از تأیید مدیر خودکار ثبت می‌شود."
+            },
+            style = TextStyle(color = TextMuted, fontSize = 11.sp),
         )
-        Button(onClick = onChargeWallet, modifier = Modifier.fillMaxWidth()) {
-            Text("شارژ کیف پول")
+    }
+}
+
+@Composable
+private fun BestPlanCard(ui: AccountUi) {
+    val amount = ui.amountIrial
+    if (amount != null) {
+        DarkCard {
+            Text(
+                text = "اعتبار قابل پرداخت",
+                style = TextStyle(color = TextMuted, fontSize = 12.sp),
+            )
+            Text(
+                text = "${fa(grouped(amount))} تومان",
+                style = TextStyle(color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.Bold),
+            )
         }
     }
 }
 
 @Composable
-private fun DailyUpdateCard(autoUpdate: Boolean, onAutoUpdateChange: (Boolean) -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Switch(checked = autoUpdate, onCheckedChange = onAutoUpdateChange)
-            Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-                Text(
-                    text = "به‌روزرسانی روزانه لینک",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    text = "هر ۲۴ ساعت یک‌بار لینک اشتراک تازه می‌شود",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.End,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun OrderBlock(
+private fun PackagesBlock(
     ui: AccountUi,
     onPick: (Int?, Int?) -> Unit,
     onSubmit: () -> Unit,
     onCancel: () -> Unit,
 ) {
     val catalog = ui.catalog
-    Card {
-        Text(
-            text = "سفارش اکانت جدید",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-        )
-        Text(
-            text = "حجم و مدت دلخواه را انتخاب کنید. سفارش همین‌جا ثبت می‌شود و در پنل هم دیده می‌شود.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+    val volumes = catalog.volumes.ifEmpty { listOf(6, 10, 20) }
+    val durations = catalog.durations.ifEmpty { listOf(30) }
 
-        Text("حجم", style = MaterialTheme.typography.labelMedium)
-        ChoiceRow(
-            options = catalog.volumes.ifEmpty { listOf(30, 50, 100) },
-            selected = ui.volumeGb,
-            label = { "${fa(it.toString())} گیگ" },
-            onPick = { onPick(it, null) },
-        )
+    ScreenHeader(title = "انتخاب بستهٔ اشتراک", onBack = onCancel)
 
-        Text("مدت", style = MaterialTheme.typography.labelMedium)
-        ChoiceRow(
-            options = catalog.durations.ifEmpty { listOf(30, 60, 90) },
-            selected = ui.days,
-            label = { "${fa(it.toString())} روز" },
-            onPick = { onPick(null, it) },
-        )
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        volumes.forEach { volume ->
+            durations.forEach { days ->
+                val price = catalog.priceIrial(volume, days)
+                val selected = ui.volumeGb == volume && ui.days == days
+                PlanCard(
+                    volumeGb = volume,
+                    days = days,
+                    priceIrial = price,
+                    selected = selected,
+                    onClick = { onPick(volume, days) },
+                )
+            }
+        }
+    }
 
-        val price = ui.volumeGb?.let { gb -> ui.days?.let { d -> catalog.priceIrial(gb, d) } }
-        if (price != null) {
-            KeyValue("مبلغ قابل پرداخت", "${fa(grouped(price))} تومان")
-        } else {
+    val amount = ui.volumeGb?.let { v -> ui.days?.let { d -> catalog.priceIrial(v, d) } } ?: ui.amountIrial
+    DarkCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
-                text = "قیمت از کاتالوگ سایت خوانده می‌شود.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = amount?.let { "${fa(grouped(it))} تومان" } ?: "—",
+                style = TextStyle(color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.Bold),
+            )
+            Text(
+                text = "اعتبار قابل پرداخت:",
+                style = TextStyle(color = TextMuted, fontSize = 12.sp),
             )
         }
-
-        Text(
-            text = "بعد از ثبت سفارش، پرداخت (کارت به کارت + رسید) و تأیید مدیر در پنل انجام می‌شود؛ لینک اتصال پس از تأیید خودکار در برنامه ثبت می‌شود.",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-
-        Button(
-            onClick = onSubmit,
+        LimeButton(
+            text = "ثبت سفارش  🛒",
             enabled = !ui.busy && ui.volumeGb != null && ui.days != null,
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text("ثبت سفارش") }
-        TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) { Text("لغو") }
+            onClick = onSubmit,
+        )
+        Text(
+            text = "بعد از ثبت سفارش، پرداخت کارت به کارت و ارسال رسید همین‌جا داخل برنامه انجام می‌شود.",
+            style = TextStyle(color = TextMuted, fontSize = 11.sp),
+        )
     }
 }
 
 @Composable
-private fun PendingBlock(
+private fun PlanCard(
+    volumeGb: Int,
+    days: Int,
+    priceIrial: Long?,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                color = if (selected) Color(0xFF232B18) else CardBg,
+                shape = RoundedCornerShape(20.dp),
+            )
+            .border(
+                width = if (selected) 1.5.dp else 1.dp,
+                color = if (selected) Lime else Color(0xFF2C2145),
+                shape = RoundedCornerShape(20.dp),
+            )
+            .clickable { onClick() }
+            .padding(16.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(22.dp)
+                .background(
+                    color = if (selected) Lime else Color.Transparent,
+                    shape = CircleShape,
+                )
+                .border(1.5.dp, if (selected) Lime else TextMuted, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (selected) {
+                Text("✓", style = TextStyle(color = Ink, fontSize = 12.sp, fontWeight = FontWeight.Bold))
+            }
+        }
+        Column(
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = "${fa(volumeGb.toString())} گیگابایت",
+                style = TextStyle(color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.Bold),
+            )
+            Text(
+                text = "${fa(days.toString())} روزه",
+                style = TextStyle(color = TextMuted, fontSize = 11.sp),
+            )
+            Text(
+                text = priceIrial?.let { "${fa(grouped(it))} تومان" } ?: "قیمت از پنل خوانده می‌شود",
+                style = TextStyle(color = if (selected) Lime else TextMuted, fontSize = 12.sp),
+            )
+        }
+        CylinderIcon()
+    }
+}
+
+@Composable
+private fun PaymentBlock(
     ui: AccountUi,
     onPick: () -> Unit,
     onClearPick: () -> Unit,
@@ -563,173 +627,525 @@ private fun PendingBlock(
 ) {
     var refCode by rememberSaveable { mutableStateOf("") }
 
-    Card {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = if (ui.paid) "در انتظار تأیید" else "در انتظار پرداخت",
-                style = MaterialTheme.typography.labelMedium,
-                color = if (ui.paid) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
-            )
-            if (ui.orderId.isNotBlank()) {
+    ScreenHeader(title = "پرداخت و ارسال رسید", onBack = onBack)
+
+    if (!ui.paid) {
+        DarkCard {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
-                    text = "شمارهٔ سفارش: ${fa(ui.orderId)}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = ui.amountIrial?.let { "${fa(grouped(it))} تومان" } ?: "—",
+                    style = TextStyle(color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.Bold),
+                )
+                Text(
+                    text = "مبلغ قابل پرداخت",
+                    style = TextStyle(color = TextMuted, fontSize = 12.sp),
+                )
+            }
+            ui.cardNumber?.takeIf { it.isNotBlank() }?.let {
+                InfoRow("شمارهٔ کارت", fa(it))
+            }
+            Text(
+                text = "لطفا رسید پرداخت خود را آپلود کنید",
+                style = TextStyle(color = TextMuted, fontSize = 12.sp),
+            )
+        }
+
+        DashedPicker(
+            label = if (ui.receiptName == null) "انتخاب تصویر رسید" else "تغییر تصویر رسید",
+            hint = ui.receiptName ?: "با عکس گرفتن از رسید پرداخت",
+            onClick = onPick,
+        )
+        if (ui.receiptName != null) {
+            Text(
+                text = "حذف تصویر",
+                style = TextStyle(color = Danger, fontSize = 11.sp),
+                modifier = Modifier.clickable { onClearPick() },
+            )
+        }
+
+        DarkField(
+            value = refCode,
+            onChange = { refCode = it },
+            placeholder = "کد پیگیری / ۴ رقم آخر کارت",
+            keyboardType = KeyboardType.Number,
+        )
+
+        LimeButton(
+            text = "ثبت پرداخت و ارسال  ➤",
+            enabled = !ui.busy && ui.receiptName != null,
+            onClick = { onPay(refCode) },
+        )
+        Text(
+            text = "پس از تأیید مدیر، اکانت شما به صورت خودکار فعال می‌شود.",
+            style = TextStyle(color = TextMuted, fontSize = 11.sp),
+        )
+    }
+
+    TrackingCard(ui = ui)
+
+    LimeButton(text = "بررسی وضعیت تأیید", enabled = !ui.busy, onClick = onCheck)
+    Text(
+        text = "بازگشت به حساب من",
+        style = TextStyle(color = TextMuted, fontSize = 12.sp),
+        modifier = Modifier.fillMaxWidth().clickable { onBack() }.padding(vertical = 6.dp),
+        textAlign = TextAlign.Center,
+    )
+}
+
+@Composable
+private fun TrackingCard(ui: AccountUi) {
+    DarkCard {
+        Text(
+            text = "پیگیری سفارش",
+            style = TextStyle(color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.Bold),
+        )
+        if (ui.orderId.isNotBlank()) {
+            InfoRow("شمارهٔ سفارش", fa(ui.orderId))
+        }
+        TimelineStep(title = "ثبت سفارش", done = true, last = false)
+        TimelineStep(title = if (ui.paid) "پرداخت انجام شد" else "در انتظار پرداخت", done = ui.paid, last = false)
+        TimelineStep(
+            title = "در انتظار تأیید مدیر",
+            done = false,
+            active = ui.paid,
+            last = false,
+            hint = if (ui.paid) "لطفا منتظر بمانید…" else null,
+        )
+        TimelineStep(title = "حساب فعال می‌شود", done = false, last = true)
+        Text(
+            text = "پس از تأیید، اکانت شما به صورت خودکار فعال می‌شود.",
+            style = TextStyle(color = TextMuted, fontSize = 11.sp),
+        )
+    }
+}
+
+@Composable
+private fun TimelineStep(
+    title: String,
+    done: Boolean,
+    last: Boolean,
+    active: Boolean = false,
+    hint: String? = null,
+) {
+    val dotColor = when {
+        done -> Good
+        active -> PurpleSoft
+        else -> Color(0xFF3A2F55)
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth().height(if (hint != null) 46.dp else 34.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    modifier = Modifier.size(16.dp).background(dotColor, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (done) {
+                        Text("✓", style = TextStyle(color = Color.White, fontSize = 9.sp))
+                    } else if (active) {
+                        Box(Modifier.size(6.dp).background(Color.White, CircleShape))
+                    }
+                }
+                Text(
+                    text = title,
+                    style = TextStyle(
+                        color = if (done || active) TextMain else TextMuted,
+                        fontSize = 13.sp,
+                    ),
+                )
+            }
+            if (hint != null) {
+                Text(
+                    text = hint,
+                    style = TextStyle(color = TextMuted, fontSize = 11.sp),
+                    modifier = Modifier.padding(start = 24.dp),
                 )
             }
         }
-        Text(
-            text = if (ui.paid) "رسید شما ثبت شد" else "پرداخت سفارش",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
+    }
+    if (!last) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(Color(0xFF2A2043)),
         )
-
-        ui.amountIrial?.let {
-            KeyValue("مبلغ قابل پرداخت", "${fa(grouped(it))} تومان")
-        }
-        ui.cardNumber?.takeIf { it.isNotBlank() }?.let {
-            KeyValue("شمارهٔ کارت", fa(it))
-        }
-        Text(
-            text = if (ui.paid) {
-                "بعد از تأیید مدیر، اکانت ساخته می‌شود و لینک اتصالش خودکار در برنامه ثبت می‌شود."
-            } else {
-                "مبلغ را کارت به کارت کنید و سپس تصویر رسید و کد پیگیری را همین‌جا ثبت کنید؛ دیگر نیازی به رفتن به سایت نیست."
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-
-        if (!ui.paid) {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(1.dp)
-                    .background(MaterialTheme.colorScheme.outlineVariant),
-            )
-            OutlinedButton(onClick = onPick, enabled = !ui.busy, modifier = Modifier.fillMaxWidth()) {
-                Text(if (ui.receiptName == null) "انتخاب تصویر رسید از گوشی" else "تغییر تصویر رسید")
-            }
-            ui.receiptName?.let { name ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TextButton(onClick = onClearPick) { Text("حذف") }
-                    Text(
-                        text = "$name · ${fa(kb(ui.receiptBytes?.size ?: 0))} کیلوبایت",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            OutlinedTextField(
-                value = refCode,
-                onValueChange = { refCode = it },
-                label = { Text("کد پیگیری / ۴ رقم آخر کارت") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Button(
-                onClick = { onPay(refCode) },
-                enabled = !ui.busy && ui.receiptName != null,
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("ارسال رسید برای تأیید") }
-        }
-
-        Button(
-            onClick = onCheck,
-            enabled = !ui.busy,
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text("بررسی وضعیت تأیید") }
-        TextButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) {
-            Text("بازگشت به حساب من")
-        }
     }
 }
 
-private fun kb(bytes: Int): String = (bytes / 1024).toString()
-
 @Composable
-private fun ChoiceRow(
-    options: List<Int>,
-    selected: Int?,
-    label: (Int) -> String,
-    onPick: (Int) -> Unit,
-) {
-    FlowRow(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        maxItemsInEachRow = 3,
+private fun SuccessBlock(ui: AccountUi, onHome: () -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(top = 40.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        options.forEach { option ->
-            if (option == selected) {
-                Button(onClick = { onPick(option) }, modifier = Modifier.weight(1f)) {
-                    Text(label(option), style = MaterialTheme.typography.labelLarge)
-                }
-            } else {
-                OutlinedButton(onClick = { onPick(option) }, modifier = Modifier.weight(1f)) {
-                    Text(label(option), style = MaterialTheme.typography.labelLarge)
-                }
+        Box(
+            modifier = Modifier.size(104.dp).background(Good, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("✓", style = TextStyle(color = Color.White, fontSize = 52.sp, fontWeight = FontWeight.Bold))
+        }
+        Text(
+            text = "حساب شما فعال شد!",
+            style = TextStyle(color = TextMain, fontSize = 24.sp, fontWeight = FontWeight.Bold),
+        )
+        Text(
+            text = "لینک اتصال به صورت خودکار به برنامه اضافه شد.",
+            style = TextStyle(color = TextMuted, fontSize = 13.sp),
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(10.dp))
+        LimeButton(text = "ورود به صفحه اصلی  ⌂", enabled = true, onClick = onHome)
+    }
+}
+
+/* ------------------------------------------------------------------ atoms -- */
+
+@Composable
+private fun TopBar(
+    title: String,
+    busy: Boolean,
+    onRefresh: () -> Unit,
+    onLogout: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ZLogo(size = 30)
+            Text(
+                text = title,
+                style = TextStyle(color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.Bold),
+            )
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (busy) {
+                CircularProgressIndicator(color = Lime, modifier = Modifier.size(14.dp))
             }
+            Text(
+                text = "به‌روزرسانی",
+                style = TextStyle(color = TextMuted, fontSize = 11.sp),
+                modifier = Modifier.clickable { onRefresh() }.padding(horizontal = 4.dp, vertical = 6.dp),
+            )
+            Text(
+                text = "خروج",
+                style = TextStyle(color = Danger, fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                modifier = Modifier
+                    .clickable { onLogout() }
+                    .background(Color(0xFF2A1526), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            )
         }
     }
 }
 
 @Composable
-private fun KeyValue(label: String, value: String) {
+private fun ScreenHeader(title: String, onBack: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = "بازگشت",
+            style = TextStyle(color = TextMuted, fontSize = 12.sp),
+            modifier = Modifier.clickable { onBack() },
+        )
+        Text(
+            text = title,
+            style = TextStyle(color = TextMain, fontSize = 17.sp, fontWeight = FontWeight.Bold),
+        )
+        ZLogo(size = 26)
+    }
+}
+
+@Composable
+private fun StatusChip(active: Boolean) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(if (active) Lime else Color(0xFF2A1526), RoundedCornerShape(14.dp))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = if (active) "✓  حساب شما فعال است" else "✕  حساب شما غیرفعال است",
+            style = TextStyle(
+                color = if (active) Ink else Danger,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+            ),
+        )
+    }
+}
+
+@Composable
+private fun Gauge(remainingGb: Double, usedPct: Double) {
+    val remainingFraction = (1.0 - usedPct / 100.0).coerceIn(0.0, 1.0).toFloat()
+    Box(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.size(190.dp)) {
+            val stroke = 16.dp.toPx()
+            val inset = stroke / 2
+            drawArc(
+                color = Color(0xFF2B2142),
+                startAngle = 135f,
+                sweepAngle = 270f,
+                useCenter = false,
+                style = Stroke(width = stroke, cap = StrokeCap.Round),
+                topLeft = androidx.compose.ui.geometry.Offset(inset, inset),
+                size = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke),
+            )
+            if (remainingFraction > 0f) {
+                drawArc(
+                    brush = Brush.sweepGradient(listOf(LimeDeep, Lime, Lime)),
+                    startAngle = 135f,
+                    sweepAngle = 270f * remainingFraction,
+                    useCenter = false,
+                    style = Stroke(width = stroke, cap = StrokeCap.Round),
+                    topLeft = androidx.compose.ui.geometry.Offset(inset, inset),
+                    size = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke),
+                )
+            }
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = "${fa(num(remainingGb))} GB",
+                style = TextStyle(color = TextMain, fontSize = 32.sp, fontWeight = FontWeight.Bold),
+            )
+            Text(
+                text = "حجم باقی مانده",
+                style = TextStyle(color = TextMuted, fontSize = 12.sp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun StatCard(title: String, value: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier
+            .background(CardBg, RoundedCornerShape(18.dp))
+            .border(1.dp, Color(0xFF2A2043), RoundedCornerShape(18.dp))
+            .padding(vertical = 16.dp, horizontal = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            text = value,
+            style = TextStyle(color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.Bold),
+        )
+        Text(
+            text = title,
+            style = TextStyle(color = TextMuted, fontSize = 11.sp),
+        )
+    }
+}
+
+@Composable
+private fun LimeButton(text: String, enabled: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                color = if (enabled) Lime else Color(0xFF3B4252),
+                shape = RoundedCornerShape(16.dp),
+            )
+            .clickable(enabled = enabled) { onClick() }
+            .padding(vertical = 15.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            style = TextStyle(
+                color = if (enabled) Ink else TextMuted,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+            ),
+        )
+    }
+}
+
+@Composable
+private fun PurpleButton(text: String, enabled: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                color = if (enabled) Purple else Color(0xFF3B4252),
+                shape = RoundedCornerShape(16.dp),
+            )
+            .clickable(enabled = enabled) { onClick() }
+            .padding(vertical = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            style = TextStyle(color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+        )
+    }
+}
+
+@Composable
+private fun DarkField(
+    value: String,
+    onChange: (String) -> Unit,
+    placeholder: String,
+    keyboardType: KeyboardType = KeyboardType.Text,
+    password: Boolean = false,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(FieldBg, RoundedCornerShape(14.dp))
+            .border(1.dp, Color(0xFF33264F), RoundedCornerShape(14.dp))
+            .padding(horizontal = 16.dp, vertical = 15.dp),
+    ) {
+        if (value.isEmpty()) {
+            Text(
+                text = placeholder,
+                style = TextStyle(color = TextMuted, fontSize = 13.sp),
+            )
+        }
+        BasicTextField(
+            value = value,
+            onValueChange = onChange,
+            singleLine = true,
+            textStyle = TextStyle(color = TextMain, fontSize = 14.sp),
+            cursorBrush = SolidColor(Lime),
+            keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+            visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+private fun DashedPicker(label: String, hint: String, onClick: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .drawBehind {
+                drawRoundRect(
+                    color = Color(0xFF4C3B72),
+                    style = Stroke(
+                        width = 2.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 12f)),
+                    ),
+                    cornerRadius = CornerRadius(18.dp.toPx(), 18.dp.toPx()),
+                )
+            }
+            .clickable { onClick() }
+            .padding(vertical = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            modifier = Modifier.size(46.dp).background(Color(0xFF2A2043), RoundedCornerShape(12.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("▣", style = TextStyle(color = Lime, fontSize = 20.sp))
+        }
+        Text(text = label, style = TextStyle(color = TextMain, fontSize = 13.sp, fontWeight = FontWeight.SemiBold))
+        Text(text = hint, style = TextStyle(color = TextMuted, fontSize = 11.sp), textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+private fun CylinderIcon() {
+    Column(
+        modifier = Modifier.size(34.dp).background(Color(0xFF2A2043), RoundedCornerShape(10.dp)),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text("▤", style = TextStyle(color = PurpleSoft, fontSize = 16.sp))
+    }
+}
+
+@Composable
+private fun ZLogo(size: Int) {
+    Box(
+        modifier = Modifier
+            .size(size.dp)
+            .background(Color(0xFF1A1030), RoundedCornerShape((size / 3).dp))
+            .border(2.dp, PurpleSoft, RoundedCornerShape((size / 3).dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = "Z",
+            style = TextStyle(
+                color = TextMain,
+                fontSize = (size * 0.5).sp,
+                fontWeight = FontWeight.Bold,
+            ),
+        )
+    }
+}
+
+@Composable
+private fun InfoRow(label: String, value: String) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodySmall,
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Text(text = value, style = TextStyle(color = TextMain, fontSize = 12.sp))
+        Text(text = label, style = TextStyle(color = TextMuted, fontSize = 12.sp))
     }
 }
 
 @Composable
-private fun MessageCard(text: String, accent: androidx.compose.ui.graphics.Color) {
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        modifier = Modifier.fillMaxWidth(),
+private fun MessageCard(text: String, accent: Color) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(CardBgSoft, RoundedCornerShape(12.dp))
+            .padding(12.dp),
     ) {
         Text(
             text = text,
-            style = MaterialTheme.typography.bodySmall,
-            color = accent,
-            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            style = TextStyle(color = accent, fontSize = 12.sp),
+            modifier = Modifier.fillMaxWidth(),
             textAlign = TextAlign.Start,
         )
     }
 }
 
 @Composable
-private fun Card(content: @Composable ColumnScope.() -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) { content() }
-    }
+private fun DarkCard(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(CardBg, RoundedCornerShape(20.dp))
+            .border(1.dp, Color(0xFF2A2043), RoundedCornerShape(20.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) { content() }
 }
 
 private fun fa(value: String): String = buildString {
