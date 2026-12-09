@@ -4,6 +4,7 @@ import dev.cluvex.zedsecure.data.account.PanelAccount
 import dev.cluvex.zedsecure.data.account.PanelCatalog
 import dev.cluvex.zedsecure.data.account.PanelClient
 import dev.cluvex.zedsecure.data.account.PanelException
+import dev.cluvex.zedsecure.data.account.PanelNotice
 import dev.cluvex.zedsecure.data.account.PanelOrderRow
 import dev.cluvex.zedsecure.data.account.PanelSession
 import dev.cluvex.zedsecure.data.account.PanelSubscription
@@ -18,7 +19,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-enum class AccountStage { Loading, Login, Account, Order, Pending, Success, Wallet, TopUp, Orders }
+enum class AccountStage {
+    Loading, Login, Account, Order, Pending, Success, Wallet, TopUp, Orders, Notices,
+}
 
 data class AccountUi(
     val stage: AccountStage = AccountStage.Loading,
@@ -42,6 +45,7 @@ data class AccountUi(
     val paid: Boolean = false,
     val wallet: PanelWallet? = null,
     val orders: List<PanelOrderRow> = emptyList(),
+    val notices: List<PanelNotice> = emptyList(),
     val topUpReceiptName: String? = null,
     val topUpReceiptBytes: ByteArray? = null,
     val topUpRef: String = "",
@@ -84,6 +88,7 @@ class AccountController(
                 val account = runCatching { client.account() }.getOrNull()
                 val subscription = runCatching { client.subscription() }.getOrNull()
                 val order = runCatching { client.vpnOrder() }.getOrNull()
+                val notices = runCatching { client.notifications() }.getOrNull() ?: _state.value.notices
                 val imported = subscription?.takeIf { it.has && it.link.isNotBlank() }?.let { sub ->
                     runCatching { importLink(sub.link) }.getOrNull()
                 }
@@ -97,6 +102,7 @@ class AccountController(
                     walletBalanceIrial = account?.walletBalanceIrial,
                     vpnOrderId = order?.first,
                     renewable = order?.second ?: false,
+                    notices = notices,
                 )
             } catch (e: PanelException) {
                 if (e.code == 401) {
@@ -407,6 +413,22 @@ class AccountController(
                 refresh()
             } catch (e: Throwable) {
                 update { it.copy(busy = false, error = e.message ?: "تمدید انجام نشد") }
+            }
+        }
+    }
+
+    fun openNotifications() {
+        update { it.copy(stage = AccountStage.Notices, busy = true, error = null, notice = null) }
+        scope.launch {
+            try {
+                val items = client.notifications()
+                _state.value = _state.value.copy(stage = AccountStage.Notices, busy = false, notices = items)
+                if (items.any { !it.read }) {
+                    client.markNotificationsRead()
+                    _state.value = _state.value.copy(notices = items.map { it.copy(read = true) })
+                }
+            } catch (e: Throwable) {
+                update { it.copy(busy = false, error = e.message ?: "اعلان‌ها خوانده نشد") }
             }
         }
     }

@@ -186,6 +186,7 @@ fun AccountScreen(
                         onWallet = controller::openWallet,
                         onOrders = controller::openOrders,
                         onRenew = controller::renewWithWallet,
+                        onNotices = controller::openNotifications,
                     )
 
                     AccountStage.Order -> PackagesBlock(
@@ -247,6 +248,12 @@ fun AccountScreen(
                         onPay = controller::payOrderFromWallet,
                         onRenew = controller::renewWithWallet,
                         onRefresh = controller::openOrders,
+                        onBack = controller::openDashboard,
+                    )
+
+                    AccountStage.Notices -> NoticesBlock(
+                        ui = ui,
+                        onRefresh = controller::openNotifications,
                         onBack = controller::openDashboard,
                     )
                 }
@@ -348,6 +355,7 @@ private fun DashboardBlock(
     onWallet: () -> Unit,
     onOrders: () -> Unit,
     onRenew: () -> Unit,
+    onNotices: () -> Unit,
 ) {
     var showDetails by rememberSaveable { mutableStateOf(false) }
 
@@ -393,6 +401,7 @@ private fun DashboardBlock(
             PurpleButton(text = "بازخوانی وضعیت", enabled = !ui.busy, onClick = onRefresh)
         }
         WalletStrip(balanceIrial = ui.walletBalanceIrial, onWallet = onWallet, onOrders = onOrders)
+        NoticesLink(unread = ui.notices.count { !it.read }, onClick = onNotices)
         BestPlanCard(ui)
         return
     }
@@ -453,6 +462,7 @@ private fun DashboardBlock(
     }
 
     WalletStrip(balanceIrial = ui.walletBalanceIrial, onWallet = onWallet, onOrders = onOrders)
+    NoticesLink(unread = ui.notices.count { !it.read }, onClick = onNotices)
 
     if (ui.renewable && !ui.vpnOrderId.isNullOrBlank()) {
         PurpleButton(text = "تمدید با کیف پول  ↻", enabled = !ui.busy, onClick = onRenew)
@@ -1550,6 +1560,72 @@ private fun OrderCard(
             PurpleButton(text = "تمدید با کیف پول", enabled = !busy, onClick = onRenew)
         }
     }
+}
+
+/* ------------------------------------------------------------- notices ----- */
+
+@Composable
+private fun NoticesLink(unread: Int, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onClick() }
+            .padding(vertical = 6.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = if (unread > 0) "$unread تازه" else "",
+            style = TextStyle(color = Lime, fontSize = 11.sp, fontWeight = FontWeight.Bold),
+        )
+        Text(
+            text = "اعلان‌ها  🔔",
+            style = TextStyle(color = TextMain, fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+        )
+    }
+}
+
+@Composable
+private fun NoticesBlock(ui: AccountUi, onRefresh: () -> Unit, onBack: () -> Unit) {
+    ScreenHeader(title = "اعلان‌ها", onBack = onBack)
+
+    if (ui.busy) LoadingBlock()
+
+    if (!ui.busy && ui.notices.isEmpty()) {
+        DarkCard {
+            Text(
+                text = "اعلان تازه‌ای ندارید",
+                style = TextStyle(color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.Bold),
+            )
+            Text(
+                text = "خبرهای شارژ کیف پول، خرید، تمدید و فعال شدن اکانت اینجا نمایش داده می‌شوند.",
+                style = TextStyle(color = TextMuted, fontSize = 12.sp),
+            )
+        }
+    }
+
+    ui.notices.forEach { notice ->
+        DarkCard {
+            Text(
+                text = notice.title,
+                style = TextStyle(color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.Bold),
+            )
+            notice.body.takeIf { it.isNotBlank() }?.let {
+                Text(text = it, style = TextStyle(color = TextMuted, fontSize = 12.sp))
+            }
+            Text(
+                text = fa(notice.createdAt.take(10)),
+                style = TextStyle(color = TextMuted, fontSize = 10.sp),
+            )
+        }
+    }
+
+    Text(
+        text = "به‌روزرسانی",
+        style = TextStyle(color = TextMuted, fontSize = 12.sp),
+        modifier = Modifier.fillMaxWidth().clickable { onRefresh() }.padding(vertical = 6.dp),
+        textAlign = TextAlign.Center,
+    )
 }
 
 private fun statusColor(status: String): Color = when (status) {

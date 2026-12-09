@@ -115,6 +115,7 @@ data class PanelWallet(
 }
 
 /** One row of `GET /api/orders` (the list the panel shows under «سفارش‌ها»). */
+/** One row of `GET /api/orders` (the list the panel shows under «سفارش‌ها»). */
 data class PanelOrderRow(
     val id: String,
     val no: String,
@@ -124,6 +125,15 @@ data class PanelOrderRow(
     val totalIrial: Long,
     val createdAt: String,
     val renewable: Boolean,
+)
+
+/** One row of `GET /api/notifications`, read by the bell inside the account tab. */
+data class PanelNotice(
+    val id: String,
+    val title: String,
+    val body: String,
+    val read: Boolean,
+    val createdAt: String,
 )
 
 class PanelClient(
@@ -480,6 +490,24 @@ class PanelClient(
                 renewable = item.bool("renewable") ?: false,
             )
         }
+    }
+
+    suspend fun notifications(): List<PanelNotice> {
+        val root = call("GET", "/api/notifications")
+        return (root["items"] as? JsonArray).orEmpty().mapNotNull { element ->
+            val item = element as? JsonObject ?: return@mapNotNull null
+            PanelNotice(
+                id = item.str("id").orEmpty(),
+                title = item.str("title").orEmpty(),
+                body = item.str("body").orEmpty(),
+                read = item.str("read_at") != null,
+                createdAt = item.str("created_at").orEmpty(),
+            )
+        }
+    }
+
+    suspend fun markNotificationsRead() {
+        runCatching { call("POST", "/api/notifications/read", body = "{}") }
     }
 
     /** The VPN order id and whether the panel offers a renewal for it. */
