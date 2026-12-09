@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.cluvex.zedsecure.data.account.PanelClient
+import dev.cluvex.zedsecure.data.account.PanelOrderRow
 import dev.cluvex.zedsecure.data.account.PanelSession
 import dev.cluvex.zedsecure.data.config.ConfigRepository
 import dev.cluvex.zedsecure.platform.AppInfo
@@ -182,6 +183,9 @@ fun AccountScreen(
                         onLogout = controller::logout,
                         onOrder = controller::openOrder,
                         onConnect = onActiveChanged,
+                        onWallet = controller::openWallet,
+                        onOrders = controller::openOrders,
+                        onRenew = controller::renewWithWallet,
                     )
 
                     AccountStage.Order -> PackagesBlock(
@@ -215,6 +219,35 @@ fun AccountScreen(
                     AccountStage.Success -> SuccessBlock(
                         ui = ui,
                         onHome = controller::openDashboard,
+                    )
+
+                    AccountStage.Wallet -> WalletBlock(
+                        ui = ui,
+                        onTopUp = controller::openTopUp,
+                        onOrders = controller::openOrders,
+                        onRefresh = controller::openWallet,
+                        onBack = controller::openDashboard,
+                    )
+
+                    AccountStage.TopUp -> TopUpBlock(
+                        ui = ui,
+                        onPick = {
+                            scope.launch {
+                                val picked = platform.pickFileBytes()
+                                if (picked != null) controller.pickTopUpReceipt(picked.name, picked.bytes)
+                            }
+                        },
+                        onClearPick = controller::clearTopUpReceipt,
+                        onSubmit = controller::submitTopUp,
+                        onBack = controller::backToWallet,
+                    )
+
+                    AccountStage.Orders -> OrdersBlock(
+                        ui = ui,
+                        onPay = controller::payOrderFromWallet,
+                        onRenew = controller::renewWithWallet,
+                        onRefresh = controller::openOrders,
+                        onBack = controller::openDashboard,
                     )
                 }
 
@@ -312,6 +345,9 @@ private fun DashboardBlock(
     onLogout: () -> Unit,
     onOrder: () -> Unit,
     onConnect: () -> Unit,
+    onWallet: () -> Unit,
+    onOrders: () -> Unit,
+    onRenew: () -> Unit,
 ) {
     var showDetails by rememberSaveable { mutableStateOf(false) }
 
@@ -356,6 +392,7 @@ private fun DashboardBlock(
             LimeButton(text = "ثبت سفارش جدید  🛒", enabled = !ui.busy, onClick = onOrder)
             PurpleButton(text = "بازخوانی وضعیت", enabled = !ui.busy, onClick = onRefresh)
         }
+        WalletStrip(balanceIrial = ui.walletBalanceIrial, onWallet = onWallet, onOrders = onOrders)
         BestPlanCard(ui)
         return
     }
@@ -413,6 +450,12 @@ private fun DashboardBlock(
             text = if (showDetails) "▴" else "▾",
             style = TextStyle(color = TextMuted, fontSize = 14.sp),
         )
+    }
+
+    WalletStrip(balanceIrial = ui.walletBalanceIrial, onWallet = onWallet, onOrders = onOrders)
+
+    if (ui.renewable && !ui.vpnOrderId.isNullOrBlank()) {
+        PurpleButton(text = "تمدید با کیف پول  ↻", enabled = !ui.busy, onClick = onRenew)
     }
 
     if (showDetails) {
@@ -1146,6 +1189,384 @@ private fun DarkCard(content: @Composable ColumnScope.() -> Unit) {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) { content() }
+}
+
+/* ----------------------------------------------------------------- wallet -- */
+
+@Composable
+private fun WalletStrip(balanceIrial: Long?, onWallet: () -> Unit, onOrders: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(CardBg, RoundedCornerShape(18.dp))
+            .border(1.dp, Color(0xFF2A2043), RoundedCornerShape(18.dp))
+            .clickable { onWallet() }
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "سفارش‌ها ←",
+            style = TextStyle(color = TextMuted, fontSize = 12.sp),
+            modifier = Modifier.clickable { onOrders() },
+        )
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = balanceIrial?.let { "${fa(grouped(it / 10))} تومان" } ?: "—",
+                style = TextStyle(color = TextMain, fontSize = 17.sp, fontWeight = FontWeight.Bold),
+            )
+            Text(
+                text = "موجودی کیف پول · شارژ",
+                style = TextStyle(color = Lime, fontSize = 11.sp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun WalletBlock(
+    ui: AccountUi,
+    onTopUp: () -> Unit,
+    onOrders: () -> Unit,
+    onRefresh: () -> Unit,
+    onBack: () -> Unit,
+) {
+    val wallet = ui.wallet
+    ScreenHeader(title = "کیف پول", onBack = onBack)
+
+    DarkCard {
+        Text(
+            text = "موجودی قابل استفاده",
+            style = TextStyle(color = TextMuted, fontSize = 12.sp),
+        )
+        Text(
+            text = "${fa(grouped(((wallet?.balanceIrial ?: ui.walletBalanceIrial ?: 0L) / 10)))} تومان",
+            style = TextStyle(color = Lime, fontSize = 26.sp, fontWeight = FontWeight.Bold),
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            WalletStat(
+                title = "در انتظار تأیید",
+                value = wallet?.pendingIrial ?: 0L,
+                modifier = Modifier.weight(1f),
+            )
+            WalletStat(
+                title = "مجموع خرید",
+                value = wallet?.spentIrial ?: 0L,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+
+    LimeButton(text = "شارژ کیف پول  +", enabled = !ui.busy, onClick = onTopUp)
+    PurpleButton(text = "سفارش‌های من", enabled = !ui.busy, onClick = onOrders)
+
+    val topups = wallet?.topups.orEmpty()
+    if (topups.isNotEmpty()) {
+        DarkCard {
+            Text(
+                text = "درخواست‌های شارژ",
+                style = TextStyle(color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.Bold),
+            )
+            topups.take(6).forEach { topup ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = topup.statusFa.ifBlank { topup.status },
+                        style = TextStyle(
+                            color = when (topup.status) {
+                                "approved" -> Good
+                                "pending" -> Color(0xFFFFB74D)
+                                else -> Danger
+                            },
+                            fontSize = 11.sp,
+                        ),
+                    )
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = "${fa(grouped(topup.amountIrial / 10))} تومان",
+                            style = TextStyle(color = TextMain, fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+                        )
+                        Text(
+                            text = fa(topup.createdAt.take(10)),
+                            style = TextStyle(color = TextMuted, fontSize = 10.sp),
+                        )
+                    }
+                }
+                topup.rejectReason?.takeIf { it.isNotBlank() }?.let {
+                    Text(
+                        text = "دلیل رد: $it",
+                        style = TextStyle(color = Danger, fontSize = 10.sp),
+                    )
+                }
+            }
+        }
+    }
+
+    DarkCard {
+        Text(
+            text = "تراکنش‌های اخیر",
+            style = TextStyle(color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.Bold),
+        )
+        val transactions = wallet?.transactions.orEmpty()
+        if (transactions.isEmpty()) {
+            Text(
+                text = "هنوز تراکنشی ثبت نشده است.",
+                style = TextStyle(color = TextMuted, fontSize = 12.sp),
+            )
+        }
+        transactions.take(15).forEach { tx ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = (if (tx.amountIrial < 0) "−" else "+") + "${fa(grouped(kotlin.math.abs(tx.amountIrial) / 10))}",
+                    style = TextStyle(
+                        color = if (tx.amountIrial < 0) TextMain else Good,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                )
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        text = txLabel(tx.type),
+                        style = TextStyle(color = TextMuted, fontSize = 11.sp),
+                    )
+                    Text(
+                        text = fa(tx.createdAt.take(10)),
+                        style = TextStyle(color = TextMuted, fontSize = 10.sp),
+                    )
+                }
+            }
+        }
+    }
+
+    Text(
+        text = "به‌روزرسانی",
+        style = TextStyle(color = TextMuted, fontSize = 12.sp),
+        modifier = Modifier.fillMaxWidth().clickable { onRefresh() }.padding(vertical = 6.dp),
+        textAlign = TextAlign.Center,
+    )
+}
+
+@Composable
+private fun WalletStat(title: String, value: Long, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier
+            .background(CardBgSoft, RoundedCornerShape(14.dp))
+            .padding(vertical = 10.dp, horizontal = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Text(
+            text = "${fa(grouped(value / 10))} تومان",
+            style = TextStyle(color = TextMain, fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+        )
+        Text(text = title, style = TextStyle(color = TextMuted, fontSize = 10.sp))
+    }
+}
+
+/* ---------------------------------------------------------------- top up --- */
+
+@Composable
+private fun TopUpBlock(
+    ui: AccountUi,
+    onPick: () -> Unit,
+    onClearPick: () -> Unit,
+    onSubmit: (String, String, Boolean) -> Unit,
+    onBack: () -> Unit,
+) {
+    var amount by rememberSaveable { mutableStateOf("") }
+    var refCode by rememberSaveable { mutableStateOf("") }
+
+    ScreenHeader(title = "شارژ کیف پول", onBack = onBack)
+
+    DarkCard {
+        Text(
+            text = "مبلغ شارژ (تومان)",
+            style = TextStyle(color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            listOf(100_000L, 200_000L, 500_000L, 1_000_000L).forEach { preset ->
+                AmountChip(
+                    label = fa(grouped(preset / 1000)) + "ه",
+                    selected = amount == preset.toString(),
+                    modifier = Modifier.weight(1f),
+                    onClick = { amount = preset.toString() },
+                )
+            }
+        }
+        DarkField(
+            value = amount,
+            onChange = { amount = it.filter { c -> c in '0'..'9' } },
+            placeholder = "مبلغ دلخواه به تومان",
+            keyboardType = KeyboardType.Number,
+        )
+        Text(
+            text = "دست‌کم ۱٬۰۰۰ و حداکثر ۱۰٬۰۰۰٬۰۰۰ تومان در هر درخواست.",
+            style = TextStyle(color = TextMuted, fontSize = 11.sp),
+        )
+    }
+
+    DarkCard {
+        Text(
+            text = "کارت مقصد",
+            style = TextStyle(color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+        )
+        ui.cardNumber?.takeIf { it.isNotBlank() }?.let { InfoRow("شمارهٔ کارت", fa(it)) }
+        Text(
+            text = "مبلغ را کارت به کارت کنید، بعد تصویر رسید و شمارهٔ پیگیری را همین‌جا ثبت کنید.",
+            style = TextStyle(color = TextMuted, fontSize = 11.sp),
+        )
+    }
+
+    DashedPicker(
+        label = if (ui.topUpReceiptName == null) "انتخاب تصویر رسید" else "تغییر تصویر رسید",
+        hint = ui.topUpReceiptName ?: "عکس رسید انتقال بانکی",
+        onClick = onPick,
+    )
+    if (ui.topUpReceiptName != null) {
+        Text(
+            text = "حذف تصویر",
+            style = TextStyle(color = Danger, fontSize = 11.sp),
+            modifier = Modifier.clickable { onClearPick() },
+        )
+    }
+
+    DarkField(
+        value = refCode,
+        onChange = { refCode = it },
+        placeholder = "شمارهٔ پیگیری انتقال",
+        keyboardType = KeyboardType.Text,
+    )
+
+    LimeButton(
+        text = "ثبت درخواست شارژ  ➤",
+        enabled = !ui.busy,
+        onClick = { onSubmit(amount, refCode, true) },
+    )
+    Text(
+        text = "موجودی شما فقط بعد از تأیید مدیر افزایش می‌یابد؛ رسید به‌تنهایی شارژ نمی‌کند.",
+        style = TextStyle(color = TextMuted, fontSize = 11.sp),
+    )
+}
+
+@Composable
+private fun AmountChip(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Box(
+        modifier = modifier
+            .background(if (selected) Color(0xFF232B18) else FieldBg, RoundedCornerShape(12.dp))
+            .border(1.dp, if (selected) Lime else Color(0xFF33264F), RoundedCornerShape(12.dp))
+            .clickable { onClick() }
+            .padding(vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = TextStyle(
+                color = if (selected) Lime else TextMuted,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+            ),
+        )
+    }
+}
+
+/* ---------------------------------------------------------------- orders --- */
+
+@Composable
+private fun OrdersBlock(
+    ui: AccountUi,
+    onPay: (String) -> Unit,
+    onRenew: () -> Unit,
+    onRefresh: () -> Unit,
+    onBack: () -> Unit,
+) {
+    ScreenHeader(title = "سفارش‌های من", onBack = onBack)
+
+    if (ui.busy) LoadingBlock()
+
+    if (!ui.busy && ui.orders.isEmpty()) {
+        DarkCard {
+            Text(
+                text = "هنوز سفارشی ثبت نکرده‌اید",
+                style = TextStyle(color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.Bold),
+            )
+            Text(
+                text = "از صفحهٔ «حساب من» می‌توانید بستهٔ جدید بخرید یا اشتراک را تمدید کنید.",
+                style = TextStyle(color = TextMuted, fontSize = 12.sp),
+            )
+        }
+    }
+
+    ui.orders.forEach { order -> OrderCard(order = order, busy = ui.busy, onPay = onPay, onRenew = onRenew) }
+
+    Text(
+        text = "به‌روزرسانی",
+        style = TextStyle(color = TextMuted, fontSize = 12.sp),
+        modifier = Modifier.fillMaxWidth().clickable { onRefresh() }.padding(vertical = 6.dp),
+        textAlign = TextAlign.Center,
+    )
+}
+
+@Composable
+private fun OrderCard(
+    order: PanelOrderRow,
+    busy: Boolean,
+    onPay: (String) -> Unit,
+    onRenew: () -> Unit,
+) {
+    DarkCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = order.statusLabel.ifBlank { order.status },
+                style = TextStyle(color = statusColor(order.status), fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+            )
+            Text(
+                text = "سفارش ${fa(order.no.ifBlank { order.id.take(8) })}",
+                style = TextStyle(color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.Bold),
+            )
+        }
+        InfoRow("مبلغ", "${fa(grouped(order.totalIrial / 10))} تومان")
+        InfoRow("تاریخ", fa(order.createdAt.take(10)))
+        if (order.status == "pending_payment") {
+            LimeButton(text = "پرداخت از کیف پول", enabled = !busy, onClick = { onPay(order.id) })
+        }
+        if (order.renewable) {
+            PurpleButton(text = "تمدید با کیف پول", enabled = !busy, onClick = onRenew)
+        }
+    }
+}
+
+private fun statusColor(status: String): Color = when (status) {
+    "delivered", "completed", "paid" -> Good
+    "canceled", "failed", "refunded" -> Danger
+    "pending_payment" -> Color(0xFFFFB74D)
+    else -> PurpleSoft
+}
+
+private fun txLabel(type: String): String = when (type) {
+    "topup" -> "شارژ کیف پول"
+    "purchase" -> "خرید"
+    "refund" -> "برگشت وجه"
+    "adjust" -> "اصلاح موجودی"
+    "gift" -> "هدیه"
+    "payout" -> "برداشت"
+    else -> type
 }
 
 private fun fa(value: String): String = buildString {

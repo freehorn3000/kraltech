@@ -4,8 +4,10 @@ import dev.cluvex.zedsecure.data.account.PanelAccount
 import dev.cluvex.zedsecure.data.account.PanelCatalog
 import dev.cluvex.zedsecure.data.account.PanelClient
 import dev.cluvex.zedsecure.data.account.PanelException
+import dev.cluvex.zedsecure.data.account.PanelOrderRow
 import dev.cluvex.zedsecure.data.account.PanelSession
 import dev.cluvex.zedsecure.data.account.PanelSubscription
+import dev.cluvex.zedsecure.data.account.PanelWallet
 import dev.cluvex.zedsecure.data.config.ConfigRepository
 import dev.cluvex.zedsecure.domain.config.AutoSelectIds
 import kotlinx.coroutines.CoroutineScope
@@ -16,7 +18,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-enum class AccountStage { Loading, Login, Account, Order, Pending, Success }
+enum class AccountStage { Loading, Login, Account, Order, Pending, Success, Wallet, TopUp, Orders }
 
 data class AccountUi(
     val stage: AccountStage = AccountStage.Loading,
@@ -38,12 +40,19 @@ data class AccountUi(
     val receiptName: String? = null,
     val receiptBytes: ByteArray? = null,
     val paid: Boolean = false,
+    val wallet: PanelWallet? = null,
+    val orders: List<PanelOrderRow> = emptyList(),
+    val topUpReceiptName: String? = null,
+    val topUpReceiptBytes: ByteArray? = null,
+    val topUpRef: String = "",
+    val vpnOrderId: String? = null,
+    val renewable: Boolean = false,
 )
 
 /**
- * Drives the native "Account" tab: sign in with the panel credentials, show the
- * live account, order a new one, then pull the subscription link the panel
- * publishes once the operator approves the order.
+ * Drives the native "Account" tab. Everything a customer needs — the live account,
+ * the wallet, card transfer top-ups, orders and renewal — happens here against the
+ * panel API; no step sends the customer to the website.
  */
 class AccountController(
     private val repository: ConfigRepository,
@@ -74,6 +83,7 @@ class AccountController(
                 }
                 val account = runCatching { client.account() }.getOrNull()
                 val subscription = runCatching { client.subscription() }.getOrNull()
+                val order = runCatching { client.vpnOrder() }.getOrNull()
                 val imported = subscription?.takeIf { it.has && it.link.isNotBlank() }?.let { sub ->
                     runCatching { importLink(sub.link) }.getOrNull()
                 }
@@ -85,6 +95,8 @@ class AccountController(
                     subscription = subscription,
                     importedName = imported ?: _state.value.importedName,
                     walletBalanceIrial = account?.walletBalanceIrial,
+                    vpnOrderId = order?.first,
+                    renewable = order?.second ?: false,
                 )
             } catch (e: PanelException) {
                 if (e.code == 401) {
@@ -229,6 +241,174 @@ class AccountController(
         "gif" -> "image/gif"
         "heic", "heif" -> "image/heic"
         else -> "image/jpeg"
+    }
+
+    /* --------------------------------------------------------------- wallet --- */
+
+    fun openWallet() {
+        update { it.copy(stage = AccountStage.Wallet, busy = true, error = null, notice = null) }
+        scope.launch { loadWallet() }
+    }
+
+    private suspend fun loadWallet() {
+        try {
+            val wallet = client.wallet()
+            _state.value = _state.value.copy(
+                stage = AccountStage.Wallet,
+                busy = false,
+                wallet = wallet,
+                walletBalanceIrial = wallet.balanceIrial,
+            )
+        } catch (e: Throwable) {
+            update { it.copy(busy = false, error = e.message ?: "کیف پول خوانده نشد") }
+        }
+    }
+
+    fun openTopUp() {
+        update {
+            it.copy(
+                stage = AccountStage.TopUp,
+                busy = true,
+                error = null,
+                notice = null,
+                topUpReceiptName = null,
+                topUpReceiptBytes = null,
+            )
+        }
+        scope.launch {
+            val catalog = runCatching { client.catalog() }.getOrNull()
+            update {
+                it.copy(
+                    stage = AccountStage.TopUp,
+                    busy = false,
+                    catalog = catalog ?: it.catalog,
+                    cardNumber = catalog?.cardNumber ?: it.cardNumber,
+                )
+            }
+        }
+    }
+
+    fun pickTopUpReceipt(name: String, bytes: ByteArray) {
+        if (bytes.isEmpty()) {
+            update { it.copy(error = "تصویر انتخاب‌شده خالی است") }
+            return
+        }
+        update { it.copy(topUpReceiptName = name, topUpReceiptBytes = bytes, error = null) }
+    }
+
+    fun clearTopUpReceipt() = update { it.copy(topUpReceiptName = null, topUpReceiptBytes = null) }
+
+    /**
+     * Registers a card-transfer top-up. The panel keeps it "pending" until an operator
+     * approves the real bank transfer, so the balance never grows from a receipt alone.
+     */
+    fun submitTopUp(amountTomanText: String, refCode: String, withReceipt: Boolean) {
+        val amount = amountTomanText.filter { it in '0'..'9' }.toLongOrNull()
+        if (amount == null || amount < 1_000) {
+            update { it.copy(error = "مبلغ شارژ باید دست‌کم ۱٬۰۰۰ تومان باشد") }
+            return
+        }
+        if (amount > 10_000_000) {
+            update { it.copy(error = "حداکثر مبلغ هر شارژ ۱۰٬۰۰۰٬۰۰۰ تومان است") }
+            return
+        }
+        val code = refCode.trim()
+        if (code.length < 4) {
+            update { it.copy(error = "شماره پیگیری انتقال را کامل وارد کنید") }
+            return
+        }
+        val current = _state.value
+        val bytes = current.topUpReceiptBytes
+        if (withReceipt && bytes == null) {
+            update { it.copy(error = "تصویر رسید انتقال را انتخاب کنید") }
+            return
+        }
+        update { it.copy(busy = true, error = null) }
+        scope.launch {
+            try {
+                val name = current.topUpReceiptName.orEmpty()
+                val fileId = bytes?.let {
+                    client.uploadReceipt(
+                        fileName = name.ifBlank { "receipt.jpg" },
+                        mime = mimeOf(name),
+                        bytes = it,
+                    )
+                }
+                val topup = client.createTopup(amount, code, fileId)
+                _state.value = _state.value.copy(
+                    busy = false,
+                    stage = AccountStage.Wallet,
+                    topUpReceiptName = null,
+                    topUpReceiptBytes = null,
+                    topUpRef = topup.id,
+                    notice = "درخواست شارژ ثبت شد؛ تا تأیید مدیر موجودی تغییر نمی‌کند",
+                )
+                loadWallet()
+            } catch (e: Throwable) {
+                update { it.copy(busy = false, error = e.message ?: "ثبت درخواست شارژ انجام نشد") }
+            }
+        }
+    }
+
+    fun backToWallet() {
+        update { it.copy(stage = AccountStage.Wallet, error = null) }
+        scope.launch { loadWallet() }
+    }
+
+    /* --------------------------------------------------------------- orders --- */
+
+    fun openOrders() {
+        update { it.copy(stage = AccountStage.Orders, busy = true, error = null, notice = null) }
+        scope.launch {
+            try {
+                val orders = client.orders()
+                _state.value = _state.value.copy(stage = AccountStage.Orders, busy = false, orders = orders)
+            } catch (e: Throwable) {
+                update { it.copy(busy = false, error = e.message ?: "سفارش‌ها خوانده نشد") }
+            }
+        }
+    }
+
+    /** Pays an order that is still waiting for money, straight from the wallet. */
+    fun payOrderFromWallet(orderId: String) {
+        update { it.copy(busy = true, error = null) }
+        scope.launch {
+            try {
+                client.payWithWallet(orderId)
+                _state.value = _state.value.copy(
+                    busy = false,
+                    notice = "پرداخت از کیف پول انجام شد؛ اکانت در حال ساخت است",
+                )
+                val orders = runCatching { client.orders() }.getOrNull()
+                if (orders != null) update { it.copy(orders = orders) }
+                runCatching { client.wallet() }.getOrNull()?.let { w ->
+                    update { it.copy(wallet = w, walletBalanceIrial = w.balanceIrial) }
+                }
+            } catch (e: Throwable) {
+                update { it.copy(busy = false, error = e.message ?: "پرداخت از کیف پول انجام نشد") }
+            }
+        }
+    }
+
+    /** Renews the live account with the wallet. The panel keeps the money safe on failure. */
+    fun renewWithWallet() {
+        val orderId = _state.value.vpnOrderId
+        if (orderId.isNullOrBlank()) {
+            update { it.copy(error = "سفارش اکانت پیدا نشد؛ صفحه را به‌روزرسانی کنید") }
+            return
+        }
+        update { it.copy(busy = true, error = null) }
+        scope.launch {
+            try {
+                val amount = client.renewWithWallet(orderId)
+                val text = amount?.let { "تمدید انجام شد؛ ${it / 10} تومان از کیف پول کسر شد" }
+                    ?: "تمدید انجام شد"
+                _state.value = _state.value.copy(busy = false, notice = text)
+                refresh()
+            } catch (e: Throwable) {
+                update { it.copy(busy = false, error = e.message ?: "تمدید انجام نشد") }
+            }
+        }
     }
 
     /** Polls the panel; when the operator approved, the link is imported and Auto is on. */

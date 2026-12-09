@@ -85,6 +85,47 @@ data class PanelCatalog(
     }
 }
 
+data class PanelTx(
+    val id: String,
+    val type: String,
+    val amountIrial: Long,
+    val balanceAfterIrial: Long,
+    val description: String,
+    val createdAt: String,
+)
+
+data class PanelTopup(
+    val id: String,
+    val amountIrial: Long,
+    val status: String,
+    val statusFa: String,
+    val refCode: String,
+    val rejectReason: String?,
+    val createdAt: String,
+)
+
+data class PanelWallet(
+    val balanceIrial: Long,
+    val transactions: List<PanelTx>,
+    val topups: List<PanelTopup>,
+) {
+    val pendingIrial: Long get() = topups.filter { it.status == "pending" }.sumOf { it.amountIrial }
+    val approvedIrial: Long get() = topups.filter { it.status == "approved" }.sumOf { it.amountIrial }
+    val spentIrial: Long get() = transactions.filter { it.amountIrial < 0 }.sumOf { -it.amountIrial }
+}
+
+/** One row of `GET /api/orders` (the list the panel shows under «سفارش‌ها»). */
+data class PanelOrderRow(
+    val id: String,
+    val no: String,
+    val kind: String,
+    val status: String,
+    val statusLabel: String,
+    val totalIrial: Long,
+    val createdAt: String,
+    val renewable: Boolean,
+)
+
 class PanelClient(
     private val baseUrl: String,
     private val session: PanelSession,
@@ -385,6 +426,68 @@ class PanelClient(
         )
     }
 
+    /* ---------------------------------------------------------------- wallet -- */
+
+    suspend fun wallet(): PanelWallet {
+        val root = call("GET", "/api/wallet")
+        return PanelWallet(
+            balanceIrial = root.num("balance")?.toLong() ?: 0L,
+            transactions = (root["transactions"] as? JsonArray).orEmpty()
+                .mapNotNull { (it as? JsonObject)?.let(::txOf) },
+            topups = (root["topups"] as? JsonArray).orEmpty()
+                .mapNotNull { (it as? JsonObject)?.let(::topupOf) },
+        )
+    }
+
+    /** The amount goes to the panel in Toman; the panel turns it into Rial. */
+    suspend fun createTopup(amountToman: Long, refCode: String, fileId: String?): PanelTopup {
+        val root = call(
+            method = "POST",
+            path = "/api/wallet/topups",
+            body = buildJsonObject {
+                put("amount", amountToman)
+                put("refCode", refCode.trim())
+                if (!fileId.isNullOrBlank()) put("fileId", fileId)
+            }.toString(),
+        )
+        return topupOf(root)
+    }
+
+    /** Pays a pending order from the wallet; the panel answers with the new status. */
+    suspend fun payWithWallet(orderId: String): String {
+        val root = call("POST", "/api/orders/$orderId/pay/wallet", body = "{}")
+        return root.str("status").orEmpty()
+    }
+
+    /** Renews the account in one step from the wallet. Returns the charged amount. */
+    suspend fun renewWithWallet(orderId: String): Long? {
+        val root = call("POST", "/api/orders/$orderId/renew/wallet", body = "{}")
+        return root.num("amount_rial")?.toLong()
+    }
+
+    suspend fun orders(limit: Int = 20): List<PanelOrderRow> {
+        val root = call("GET", "/api/orders?limit=$limit")
+        return (root["items"] as? JsonArray).orEmpty().mapNotNull { element ->
+            val item = element as? JsonObject ?: return@mapNotNull null
+            PanelOrderRow(
+                id = item.str("id").orEmpty(),
+                no = item.str("no").orEmpty(),
+                kind = item.str("kind").orEmpty(),
+                status = item.str("status").orEmpty(),
+                statusLabel = item.str("status_label").orEmpty(),
+                totalIrial = item.num("total_rial")?.toLong() ?: 0L,
+                createdAt = item.str("created_at").orEmpty(),
+                renewable = item.bool("renewable") ?: false,
+            )
+        }
+    }
+
+    /** The VPN order id and whether the panel offers a renewal for it. */
+    suspend fun vpnOrder(): Pair<String?, Boolean> {
+        val root = call("GET", "/api/vpn/account")
+        return root.obj("order")?.str("id") to (root.bool("renewable") ?: false)
+    }
+
     /** `POST /api/auth/logout` exists on the panel but is best-effort. */
     suspend fun logout() {
         runCatching { call("POST", "/api/auth/logout", body = "{}") }
@@ -412,6 +515,25 @@ private fun mergeCookies(jar: String?, setCookie: String?): String? {
 
 private val COOKIE_ATTRIBUTES = setOf(
     "expires", "path", "domain", "httponly", "secure", "samesite", "max-age", "version", "comment",
+)
+
+private fun txOf(o: JsonObject) = PanelTx(
+    id = o.str("id").orEmpty(),
+    type = o.str("type").orEmpty(),
+    amountIrial = o.num("amount_rial")?.toLong() ?: 0L,
+    balanceAfterIrial = o.num("balance_after_rial")?.toLong() ?: 0L,
+    description = o.str("description").orEmpty(),
+    createdAt = o.str("created_at").orEmpty(),
+)
+
+private fun topupOf(o: JsonObject) = PanelTopup(
+    id = o.str("id").orEmpty(),
+    amountIrial = o.num("amount_rial")?.toLong() ?: 0L,
+    status = o.str("status").orEmpty(),
+    statusFa = o.str("status_fa").orEmpty(),
+    refCode = o.str("ref_code").orEmpty(),
+    rejectReason = o.str("reject_reason"),
+    createdAt = o.str("created_at").orEmpty(),
 )
 
 private fun JsonObject.obj(key: String): JsonObject? = this[key] as? JsonObject
