@@ -163,7 +163,9 @@ jobs:
       # A stable public download page: the APKs are attached to one release that
       # is replaced on every build, so a link can be shared without a GitHub login.
       - name: Publish the download release
-        if: inputs.publish != false && inputs.publish != 'false'
+        # On a push there is no input at all, so test the event first; an empty
+        # inputs.publish compares equal to false and would hide the release.
+        if: github.event_name == 'push' || inputs.publish == true || inputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
