@@ -20,7 +20,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 enum class AccountStage {
-    Loading, Login, Account, Order, Pending, Success, Wallet, TopUp, Orders, Notices,
+    Loading, Login, Register, Account, Order, Pending, Success, Wallet, TopUp, Orders, Notices,
 }
 
 data class AccountUi(
@@ -46,6 +46,8 @@ data class AccountUi(
     val wallet: PanelWallet? = null,
     val orders: List<PanelOrderRow> = emptyList(),
     val notices: List<PanelNotice> = emptyList(),
+    val inviteToken: String? = null,
+    val invitePhone: String = "",
     val topUpReceiptName: String? = null,
     val topUpReceiptBytes: ByteArray? = null,
     val topUpRef: String = "",
@@ -137,6 +139,94 @@ class AccountController(
                 update { it.copy(busy = false, error = e.message) }
             } catch (e: Throwable) {
                 update { it.copy(busy = false, error = e.message ?: "اتصال به پنل برقرار نشد") }
+            }
+        }
+    }
+
+    /* ------------------------------------------------------------- register -- */
+
+    fun openRegister(token: String? = null) {
+        val invite = token?.takeIf { it.isNotBlank() } ?: _state.value.inviteToken
+        if (invite.isNullOrBlank()) {
+            update {
+                it.copy(
+                    stage = AccountStage.Login,
+                    error = "برای ثبت‌نام به لینک دعوت نیاز دارید؛ آن را از پشتیبانی بگیرید",
+                )
+            }
+            return
+        }
+        update {
+            it.copy(
+                stage = AccountStage.Register,
+                busy = true,
+                error = null,
+                notice = null,
+                inviteToken = invite,
+            )
+        }
+        scope.launch {
+            try {
+                val info = client.inviteLookup(invite)
+                update {
+                    it.copy(
+                        stage = AccountStage.Register,
+                        busy = false,
+                        invitePhone = info.phone,
+                        name = info.name.ifBlank { it.name },
+                    )
+                }
+            } catch (e: Throwable) {
+                update {
+                    it.copy(
+                        stage = AccountStage.Register,
+                        busy = false,
+                        error = e.message ?: "این لینک دعوت معتبر نیست",
+                    )
+                }
+            }
+        }
+    }
+
+    fun closeRegister() = update { it.copy(stage = AccountStage.Login, error = null, notice = null) }
+
+    fun completeRegister(code: String, name: String, password: String, repeat: String) {
+        val token = _state.value.inviteToken
+        if (token.isNullOrBlank()) {
+            update { it.copy(error = "لینک دعوت خوانده نشد؛ دوباره روی لینک بزنید") }
+            return
+        }
+        val digits = code.filter { it in '0'..'9' }
+        if (digits.length != 6) {
+            update { it.copy(error = "کد شش‌رقمی که همراه لینک آمده را وارد کنید") }
+            return
+        }
+        if (name.trim().length < 3) {
+            update { it.copy(error = "نام و نام خانوادگی را کامل وارد کنید") }
+            return
+        }
+        if (password.length < 8) {
+            update { it.copy(error = "رمز عبور باید دست‌کم ۸ نویسه باشد") }
+            return
+        }
+        if (password != repeat) {
+            update { it.copy(error = "رمز عبور و تکرار آن یکسان نیست") }
+            return
+        }
+        update { it.copy(busy = true, error = null) }
+        scope.launch {
+            try {
+                val user = client.inviteComplete(token, digits, name.trim(), password)
+                val phone = user.phone.ifBlank { _state.value.invitePhone }
+                _state.value = AccountUi(
+                    stage = AccountStage.Loading,
+                    phone = phone.filter { it in '0'..'9' },
+                    notice = "حساب شما ساخته شد؛ خوش آمدید",
+                    walletBalanceIrial = null,
+                )
+                refresh()
+            } catch (e: Throwable) {
+                update { it.copy(busy = false, stage = AccountStage.Register, error = e.message ?: "ثبت‌نام انجام نشد") }
             }
         }
     }

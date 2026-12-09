@@ -17,6 +17,15 @@ object AppInfo {
     val userAgent: String get() = "ZedSecure/$versionName"
 }
 
+/**
+ * The invite token from a tapped link. Android hands it to the app before the
+ * account tab exists, so it waits here until the tab reads it.
+ */
+object PendingInvite {
+    @Volatile
+    var token: String? = null
+}
+
 object DeviceIdentity {
     @Volatile
     var id: String = ""

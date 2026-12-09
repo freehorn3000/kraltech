@@ -127,6 +127,13 @@ data class PanelOrderRow(
     val renewable: Boolean,
 )
 
+/** What `POST /api/invite/lookup` tells the app about one invitation link. */
+data class PanelInvite(
+    val phone: String,
+    val name: String,
+    val expiresAt: String,
+)
+
 /** One row of `GET /api/notifications`, read by the bell inside the account tab. */
 data class PanelNotice(
     val id: String,
@@ -434,6 +441,43 @@ class PanelClient(
                 put("fileId", fileId)
             }.toString(),
         )
+    }
+
+    /* ------------------------------------------------------------- register -- */
+
+    /** The phone is masked by the panel; the customer only confirms it. */
+    suspend fun inviteLookup(token: String): PanelInvite {
+        val root = call(
+            method = "POST",
+            path = "/api/invite/lookup",
+            body = buildJsonObject { put("token", token) }.toString(),
+        )
+        return PanelInvite(
+            phone = root.str("phone").orEmpty(),
+            name = root.str("name").orEmpty(),
+            expiresAt = root.str("expiresAt").orEmpty(),
+        )
+    }
+
+    /**
+     * Finishes the sign-up with the six-digit code the operator sent with the link.
+     * The panel opens the session in the same answer, so the app lands signed in.
+     */
+    suspend fun inviteComplete(token: String, code: String, name: String, password: String): PanelUser {
+        call(
+            method = "POST",
+            path = "/api/invite/complete",
+            body = buildJsonObject {
+                put("token", token)
+                put("code", code)
+                put("name", name)
+                put("password", password)
+                put("acknowledgePhone", true)
+            }.toString(),
+        )
+        val user = me() ?: throw PanelException("حساب ساخته شد ولی ورود انجام نشد؛ دوباره وارد شوید")
+        user.phone.takeIf { it.isNotBlank() }?.let { session.phone = it.filter { c -> c in '0'..'9' } }
+        return user
     }
 
     /* ---------------------------------------------------------------- wallet -- */

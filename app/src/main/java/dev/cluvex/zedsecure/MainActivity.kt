@@ -217,6 +217,11 @@ class MainActivity : ComponentActivity() {
     private fun handleDeepLink(intent: Intent?): Boolean {
         if (intent?.action != Intent.ACTION_VIEW) return false
         val data = intent.data ?: return false
+        // An invitation link opens the sign-up form; the token waits for the account tab.
+        dev.cluvex.zedsecure.domain.config.InviteLink.parse(intent.dataString)?.let { token ->
+            dev.cluvex.zedsecure.platform.PendingInvite.token = token
+            return true
+        }
         val scheme = data.scheme?.lowercase() ?: return false
         if (scheme !in dev.cluvex.zedsecure.domain.config.DeepLinkParser.SCHEMES) return false
         val request = dev.cluvex.zedsecure.domain.config.DeepLinkParser.parse(intent.dataString.orEmpty())

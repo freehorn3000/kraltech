@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.zedsecure.vpn",
+      "sha256_cert_fingerprints": [
+        "66:27:09:31:37:02:B9:0C:88:11:F8:28:3F:0B:F4:45:AE:FC:AE:40:1E:76:11:DC:C4:08:2F:C5:E6:7D:48:25"
+      ]
+    }
+  }
+]

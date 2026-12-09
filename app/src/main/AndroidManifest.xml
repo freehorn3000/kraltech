@@ -38,6 +38,7 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:label="@string/app_name"
             android:theme="@style/Theme.ZedSecure"
             android:windowSoftInputMode="adjustResize">
@@ -97,6 +98,27 @@
                 <data android:scheme="socks" />
                 <data android:scheme="socks5" />
                 <data android:scheme="snispoof" />
+            </intent-filter>
+
+            <!-- لینک دعوت ثبت‌نام. لینک با مسیر /invite باز می‌شود تا اندروید آن را به
+                 اپ بدهد؛ توکن می‌تواند در انتهای آدرس (fragment) بماند. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="https"
+                    android:host="id.kraltech.ir"
+                    android:pathPrefix="/invite" />
+            </intent-filter>
+
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="zedsecure"
+                    android:host="invite" />
             </intent-filter>
         </activity>
 

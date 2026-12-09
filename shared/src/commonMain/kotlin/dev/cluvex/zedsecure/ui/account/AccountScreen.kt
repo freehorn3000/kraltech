@@ -61,6 +61,7 @@ import dev.cluvex.zedsecure.data.account.PanelOrderRow
 import dev.cluvex.zedsecure.data.account.PanelSession
 import dev.cluvex.zedsecure.data.config.ConfigRepository
 import dev.cluvex.zedsecure.platform.AppInfo
+import dev.cluvex.zedsecure.platform.PendingInvite
 import dev.cluvex.zedsecure.shared.resources.Res
 import dev.cluvex.zedsecure.shared.resources.account_not_configured
 import dev.cluvex.zedsecure.ui.platform.LocalPlatform
@@ -121,7 +122,16 @@ fun AccountScreen(
     val platform = LocalPlatform.current
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(controller) { controller.refresh() }
+    // A tapped invitation link leaves its token here; open the form straight away.
+    LaunchedEffect(controller) {
+        val invite = PendingInvite.token
+        if (invite != null) {
+            PendingInvite.token = null
+            controller.openRegister(invite)
+        } else {
+            controller.refresh()
+        }
+    }
 
     // صفحهٔ اکانت هر ۶۰ ثانیه خودکار به‌روزرسانی می‌شود.
     LaunchedEffect(controller, ui.stage) {
@@ -173,6 +183,13 @@ fun AccountScreen(
                         busy = ui.busy,
                         onLogin = controller::login,
                         onOpenPanel = { platform.openUri(AppInfo.accountUrl) },
+                        onRegister = { controller.openRegister(PendingInvite.token) },
+                    )
+
+                    AccountStage.Register -> RegisterBlock(
+                        ui = ui,
+                        onSubmit = controller::completeRegister,
+                        onBack = controller::closeRegister,
                     )
 
                     AccountStage.Account -> DashboardBlock(
@@ -282,6 +299,7 @@ private fun LoginBlock(
     busy: Boolean,
     onLogin: (String, String) -> Unit,
     onOpenPanel: () -> Unit,
+    onRegister: () -> Unit,
 ) {
     var phoneText by rememberSaveable(phone) { mutableStateOf(phone) }
     var password by rememberSaveable { mutableStateOf("") }
@@ -329,9 +347,9 @@ private fun LoginBlock(
                 modifier = Modifier.clickable { onOpenPanel() },
             )
             Text(
-                text = "ثبت نام کاربر جدید",
+                text = "ثبت نام با دعوت‌نامه",
                 style = TextStyle(color = Lime, fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
-                modifier = Modifier.clickable { onOpenPanel() },
+                modifier = Modifier.clickable { onRegister() },
             )
         }
 
@@ -341,6 +359,110 @@ private fun LoginBlock(
             modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
         )
     }
+}
+
+@Composable
+private fun RegisterBlock(
+    ui: AccountUi,
+    onSubmit: (String, String, String, String) -> Unit,
+    onBack: () -> Unit,
+) {
+    var code by rememberSaveable { mutableStateOf("") }
+    var name by rememberSaveable(ui.name) { mutableStateOf(ui.name) }
+    var password by rememberSaveable { mutableStateOf("") }
+    var repeat by rememberSaveable { mutableStateOf("") }
+    var accepted by rememberSaveable { mutableStateOf(false) }
+
+    ScreenHeader(title = "ثبت‌نام", onBack = onBack)
+
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        ZLogo(size = 72)
+        Text(
+            text = "ساخت حساب جدید",
+            style = TextStyle(color = TextMain, fontSize = 22.sp, fontWeight = FontWeight.Bold),
+        )
+        Text(
+            text = "این حساب برای ورود به برنامه و پیگیری سفارش‌هاست.",
+            style = TextStyle(color = TextMuted, fontSize = 12.sp),
+            textAlign = TextAlign.Center,
+        )
+    }
+
+    DarkCard {
+        Text(
+            text = "شماره موبایل شما",
+            style = TextStyle(color = TextMuted, fontSize = 12.sp),
+        )
+        Text(
+            text = ui.invitePhone.ifBlank { "از لینک دعوت خوانده می‌شود" },
+            style = TextStyle(color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.Bold),
+        )
+        Text(
+            text = "این شماره را مدیر تعیین کرده است و تغییر نمی‌کند.",
+            style = TextStyle(color = TextMuted, fontSize = 11.sp),
+        )
+    }
+
+    DarkField(
+        value = name,
+        onChange = { name = it },
+        placeholder = "نام و نام خانوادگی",
+    )
+    DarkField(
+        value = code,
+        onChange = { input -> code = input.filter { it in '0'..'9' }.take(6) },
+        placeholder = "کد شش‌رقمی همراه لینک",
+        keyboardType = KeyboardType.Number,
+    )
+    DarkField(
+        value = password,
+        onChange = { password = it },
+        placeholder = "رمز عبور (دست‌کم ۸ نویسه)",
+        keyboardType = KeyboardType.Password,
+        password = true,
+    )
+    DarkField(
+        value = repeat,
+        onChange = { repeat = it },
+        placeholder = "تکرار رمز عبور",
+        keyboardType = KeyboardType.Password,
+        password = true,
+    )
+
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable { accepted = !accepted },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(22.dp)
+                .background(if (accepted) Lime else Color.Transparent, CircleShape)
+                .border(1.5.dp, if (accepted) Lime else TextMuted, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (accepted) Text("✓", style = TextStyle(color = Ink, fontSize = 12.sp, fontWeight = FontWeight.Bold))
+        }
+        Text(
+            text = "این شمارهٔ موبایل من است و قوانین را می‌پذیرم",
+            style = TextStyle(color = TextMain, fontSize = 12.sp),
+        )
+    }
+
+    LimeButton(
+        text = "ساخت حساب",
+        enabled = !ui.busy && accepted && ui.inviteToken != null,
+        onClick = { onSubmit(code, name, password, repeat) },
+    )
+
+    Text(
+        text = "پس از ثبت‌نام، وارد برنامه می‌شوید و می‌توانید کیف پول را شارژ کنید و بسته بخرید.",
+        style = TextStyle(color = TextMuted, fontSize = 11.sp),
+    )
 }
 
 @Composable
