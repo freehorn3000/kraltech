@@ -46,7 +46,7 @@ enum class TopDestination(
     Apps(Res.string.nav_apps, Res.drawable.ic_fill_apps, NavTab.Apps),
     Settings(Res.string.nav_settings, Res.drawable.ic_settings, NavTab.Settings),
     Orders(Res.string.nav_orders, Res.drawable.ic_description, NavTab.Orders),
-    Wallet(Res.string.nav_wallet, Res.drawable.ic_wallet, NavTab.Wallet);
+    Wallet(Res.string.nav_wallet, Res.drawable.ic_fill_database, NavTab.Wallet);
 
     companion object {
         fun of(tab: NavTab): TopDestination = entries.first { it.tab == tab }
