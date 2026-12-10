@@ -14,10 +14,26 @@ import dev.cluvex.zedsecure.ui.platform.Platform
  */
 @Composable
 fun rememberAccountController(repository: ConfigRepository, baseUrl: String, platform: Platform = LocalPlatform.current): AccountController {
-    val session = remember(repository) {
+    val session = remember(repository, platform) {
         PanelSession(
-            get = { key -> repository.getExtra(key) },
-            put = { key, value -> repository.putExtra(key, value) },
+            get = { key ->
+                val stored = repository.getExtra(key)
+                if (key == "panel.cookie" && !stored.isNullOrBlank()) {
+                    val decrypted = platform.decryptSecret(stored)
+                    if (decrypted.isNotBlank()) decrypted else stored
+                } else {
+                    stored
+                }
+            },
+            put = { key, value ->
+                val toStore = if (key == "panel.cookie" && !value.isNullOrBlank()) {
+                    val encrypted = platform.encryptSecret(value)
+                    if (encrypted.isNotBlank()) encrypted else value
+                } else {
+                    value
+                }
+                repository.putExtra(key, toStore)
+            },
         )
     }
     val client = remember(baseUrl, session) { PanelClient(baseUrl, session) }
