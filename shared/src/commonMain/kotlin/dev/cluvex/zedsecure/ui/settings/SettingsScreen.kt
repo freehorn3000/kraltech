@@ -2040,6 +2040,12 @@ private fun VpnPage(
                     onCheckedChange = { v -> onUpdate { it.copy(reconnectOnNetworkChange = v) } },
                 )
                 SettingsSwitchRow(
+                    title = stringResource(Res.string.bento_auto_optimize_title),
+                    summary = stringResource(Res.string.bento_auto_optimize_sum),
+                    checked = s.autoOptimizeNetwork,
+                    onCheckedChange = { v -> onUpdate { it.copy(autoOptimizeNetwork = v) } },
+                )
+                SettingsSwitchRow(
                     title = stringResource(Res.string.bento_proxy_auth_title),
                     summary = stringResource(Res.string.bento_proxy_auth_sum),
                     checked = s.localProxyAuth,

@@ -1005,6 +1005,22 @@ class ZedVpnService : VpnService() {
                 val previous = underlyingNetwork
                 underlyingNetwork = network
                 if (previous == null || previous == network) return
+                if (!VpnManager.status.value.state.let { it == dev.cluvex.zedsecure.domain.model.ConnectionState.Connected }) {
+                    runCatching {
+                        val repo = (application as dev.cluvex.zedsecure.ZedSecureApp).container.settingsRepository
+                        if (repo.settings.value.autoOptimizeNetwork) {
+                            scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                                runCatching {
+                                    val result = dev.cluvex.zedsecure.data.net.MtuOptimizer.optimize(
+                                        overhead = dev.cluvex.zedsecure.data.net.MtuOverheads.worstCase(),
+                                    )
+                                    val mtu = (result as? dev.cluvex.zedsecure.data.net.MtuResult.Measured)?.recommended
+                                    if (mtu != null) repo.update { it.copy(vpnMtu = mtu) }
+                                }
+                            }
+                        }
+                    }
+                }
                 underlyingJob?.cancel()
                 underlyingJob = scope.launch {
                     delay(NETWORK_SETTLE_MS)

@@ -1633,6 +1633,8 @@
     <string name="bento_detect_location_sum">هنگام تست، کشور هر سرور پیدا می‌شود و پرچمش در فهرست سرورها نشان داده می‌شود. آدرس سرورها به یک سرویس جستجو فرستاده می‌شود.</string>
     <string name="bento_net_change_title">ساخت دوباره هنگام تغییر شبکه</string>
     <string name="bento_net_change_sum">با جابه‌جایی بین وای‌فای و دیتا، تونل هم جابه‌جا می‌شود تا WireGuard و Hysteria قطع نشوند.</string>
+    <string name="bento_auto_optimize_title">بهینه‌سازی خودکار هنگام تغییر شبکه</string>
+    <string name="bento_auto_optimize_sum">وقتی شبکه تغییر کرد و VPN خاموش بود، MTU مسیر اندازه‌گیری و تنظیم MTU به‌طور خودکار برای سرعت بهتر به‌روز می‌شود.</string>
     <string name="bento_proxy_auth_title">رمز روی پروکسی محلی</string>
     <string name="bento_proxy_auth_sum">برنامه‌های دیگر گوشی نمی‌توانند از پورت SOCKS تونل استفاده کنند و با آن VPN را لو بدهند. حالت فقط پروکسی تغییری نمی‌کند.</string>
     <string name="sb_snell_psk">کلید PSK</string>

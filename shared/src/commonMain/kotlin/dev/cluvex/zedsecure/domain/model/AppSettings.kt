@@ -513,6 +513,8 @@ data class AppSettings(
     val localProxyAuth: Boolean = true,
 
     val reconnectOnNetworkChange: Boolean = true,
+
+    val autoOptimizeNetwork: Boolean = true,
 ) {
     val useHevTun: Boolean get() = true
 

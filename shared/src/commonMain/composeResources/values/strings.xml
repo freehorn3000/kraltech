@@ -1640,6 +1640,8 @@
     <string name="bento_detect_location_sum">Look up each server's country while testing and show its flag in the server list. Server addresses are sent to a lookup service.</string>
     <string name="bento_net_change_title">Rebuild on network change</string>
     <string name="bento_net_change_sum">When you move between Wi-Fi and mobile data, the tunnel moves too, so WireGuard and Hysteria keep working.</string>
+    <string name="bento_auto_optimize_title">Auto-optimize on network change</string>
+    <string name="bento_auto_optimize_sum">When the network changes and the VPN is off, measure the path MTU and update the MTU setting automatically for better speed.</string>
     <string name="bento_proxy_auth_title">Password on the local proxy</string>
     <string name="bento_proxy_auth_sum">Other apps on this phone can't use the tunnel's SOCKS port to reveal the VPN. Proxy-only mode is not changed.</string>
     <string name="sb_snell_psk">PSK</string>
