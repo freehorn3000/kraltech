@@ -48,6 +48,8 @@ data class AccountUi(
     val notices: List<PanelNotice> = emptyList(),
     val inviteToken: String? = null,
     val invitePhone: String = "",
+    val otpSent: Boolean = false,
+    val otpMasked: String = "",
     val topUpReceiptName: String? = null,
     val topUpReceiptBytes: ByteArray? = null,
     val topUpRef: String = "",
@@ -142,6 +144,57 @@ class AccountController(
             }
         }
     }
+
+    /* ------------------------------------------------------------- otp login -- */
+
+    fun requestOtp(phone: String) {
+        val digits = phone.filter { it in '0'..'9' }
+        if (digits.length < 10) {
+            update { it.copy(error = "شماره باید با ۰۹ شروع شود و ۱۱ رقم باشد") }
+            return
+        }
+        update { it.copy(busy = true, error = null, phone = digits) }
+        scope.launch {
+            try {
+                val masked = client.requestOtp(digits)
+                update {
+                    it.copy(
+                        busy = false,
+                        otpSent = true,
+                        otpMasked = masked.ifBlank { it.phone },
+                        notice = "کد شش‌رقمی به شمارهٔ شما ارسال شد",
+                    )
+                }
+            } catch (e: Throwable) {
+                update { it.copy(busy = false, error = e.message ?: "ارسال کد انجام نشد") }
+            }
+        }
+    }
+
+    fun verifyOtp(code: String) {
+        val digits = code.filter { it in '0'..'9' }
+        if (digits.length != 6) {
+            update { it.copy(error = "کد شش‌رقمی را کامل وارد کنید") }
+            return
+        }
+        val phone = _state.value.phone
+        update { it.copy(busy = true, error = null) }
+        scope.launch {
+            try {
+                client.verifyOtp(phone, digits)
+                _state.value = AccountUi(
+                    stage = AccountStage.Loading,
+                    phone = phone,
+                    notice = "خوش آمدید",
+                )
+                refresh()
+            } catch (e: Throwable) {
+                update { it.copy(busy = false, stage = AccountStage.Login, error = e.message ?: "تأیید کد انجام نشد") }
+            }
+        }
+    }
+
+    fun cancelOtp() = update { it.copy(otpSent = false, otpMasked = "", error = null, notice = null) }
 
     /* ------------------------------------------------------------- register -- */
 

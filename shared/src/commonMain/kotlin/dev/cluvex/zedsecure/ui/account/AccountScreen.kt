@@ -174,7 +174,12 @@ fun AccountScreen(
                     AccountStage.Login -> LoginBlock(
                         phone = ui.phone,
                         busy = ui.busy,
+                        otpSent = ui.otpSent,
+                        otpMasked = ui.otpMasked,
                         onLogin = controller::login,
+                        onRequestOtp = controller::requestOtp,
+                        onVerifyOtp = controller::verifyOtp,
+                        onCancelOtp = controller::cancelOtp,
                         onOpenPanel = { platform.openUri(AppInfo.accountUrl) },
                         onRegister = { controller.openRegister(PendingInvite.token) },
                     )
@@ -290,12 +295,19 @@ private fun LoadingBlock() {
 private fun LoginBlock(
     phone: String,
     busy: Boolean,
+    otpSent: Boolean,
+    otpMasked: String,
     onLogin: (String, String) -> Unit,
+    onRequestOtp: (String) -> Unit,
+    onVerifyOtp: (String) -> Unit,
+    onCancelOtp: () -> Unit,
     onOpenPanel: () -> Unit,
     onRegister: () -> Unit,
 ) {
     var phoneText by rememberSaveable(phone) { mutableStateOf(phone) }
     var password by rememberSaveable { mutableStateOf("") }
+    var code by rememberSaveable { mutableStateOf("") }
+    var useOtp by rememberSaveable { mutableStateOf(false) }
 
     Column(
         modifier = Modifier.fillMaxWidth().padding(top = 18.dp),
@@ -313,21 +325,49 @@ private fun LoginBlock(
         )
         Spacer(Modifier.height(10.dp))
 
-        DarkField(
-            value = phoneText,
-            onChange = { phoneText = it },
-            placeholder = "شماره موبایل",
-            keyboardType = KeyboardType.Phone,
-        )
-        DarkField(
-            value = password,
-            onChange = { password = it },
-            placeholder = "رمز عبور",
-            keyboardType = KeyboardType.Password,
-            password = true,
-        )
-
-        LimeButton(text = "ورود  ←", enabled = !busy) { onLogin(phoneText, password) }
+        if (!useOtp) {
+            DarkField(
+                value = phoneText,
+                onChange = { phoneText = it },
+                placeholder = "شماره موبایل",
+                keyboardType = KeyboardType.Phone,
+            )
+            DarkField(
+                value = password,
+                onChange = { password = it },
+                placeholder = "رمز عبور",
+                keyboardType = KeyboardType.Password,
+                password = true,
+            )
+            LimeButton(text = "ورود  ←", enabled = !busy) { onLogin(phoneText, password) }
+        } else {
+            DarkField(
+                value = phoneText,
+                onChange = { phoneText = it },
+                placeholder = "شماره موبایل",
+                keyboardType = KeyboardType.Phone,
+            )
+            if (!otpSent) {
+                LimeButton(text = "ارسال کد پیامکی", enabled = !busy) { onRequestOtp(phoneText) }
+            } else {
+                Text(
+                    text = "کد برای ${otpMasked.ifBlank { phoneText }} ارسال شد",
+                    style = TextStyle(color = TextMuted, fontSize = 12.sp),
+                )
+                DarkField(
+                    value = code,
+                    onChange = { input -> code = input.filter { it in '0'..'9' }.take(6) },
+                    placeholder = "کد شش‌رقمی",
+                    keyboardType = KeyboardType.Number,
+                )
+                LimeButton(text = "تأیید و ورود", enabled = !busy) { onVerifyOtp(code) }
+                Text(
+                    text = "ارسال دوباره",
+                    style = TextStyle(color = TextMuted, fontSize = 11.sp),
+                    modifier = Modifier.clickable { onCancelOtp() },
+                )
+            }
+        }
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -335,16 +375,25 @@ private fun LoginBlock(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
+                text = if (useOtp) "ورود با رمز عبور" else "ورود / ثبت‌نام با پیامک",
+                style = TextStyle(color = Lime, fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                modifier = Modifier.clickable {
+                    useOtp = !useOtp
+                    if (!useOtp) onCancelOtp()
+                },
+            )
+            Text(
                 text = "فراموشی رمز عبور؟",
                 style = TextStyle(color = TextMuted, fontSize = 12.sp),
                 modifier = Modifier.clickable { onOpenPanel() },
             )
-            Text(
-                text = "ثبت نام با دعوت‌نامه",
-                style = TextStyle(color = Lime, fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
-                modifier = Modifier.clickable { onRegister() },
-            )
         }
+
+        Text(
+            text = "دعوت‌نامه دارید؟ ثبت‌نام با دعوت‌نامه",
+            style = TextStyle(color = TextMuted, fontSize = 11.sp),
+            modifier = Modifier.clickable { onRegister() },
+        )
 
         Text(
             text = "رمز روی گوشی ذخیره نمی‌شود؛ فقط نشست ورود نگه داشته می‌شود.",

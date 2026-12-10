@@ -480,6 +480,35 @@ class PanelClient(
         return user
     }
 
+    /** Sends a one-time code to the phone; the panel may create the account on verify. */
+    suspend fun requestOtp(phone: String): String {
+        warmUp()
+        val digits = phone.filter { it in '0'..'9' }
+        val root = call(
+            method = "POST",
+            path = "/api/auth/otp/request",
+            body = buildJsonObject { put("phone", digits) }.toString(),
+        )
+        return root.str("phone", "maskedPhone", "masked").orEmpty()
+    }
+
+    /** Verifies the code and opens the session (creates the account if it is new). */
+    suspend fun verifyOtp(phone: String, code: String): PanelUser {
+        warmUp()
+        val digits = phone.filter { it in '0'..'9' }
+        call(
+            method = "POST",
+            path = "/api/auth/otp/verify",
+            body = buildJsonObject {
+                put("phone", digits)
+                put("code", code.filter { it in '0'..'9' })
+            }.toString(),
+        )
+        val user = me() ?: throw PanelException("حساب ساخته شد ولی ورود انجام نشد؛ دوباره وارد شوید")
+        user.phone.takeIf { it.isNotBlank() }?.let { session.phone = it.filter { c -> c in '0'..'9' } }
+        return user
+    }
+
     /* ---------------------------------------------------------------- wallet -- */
 
     suspend fun wallet(): PanelWallet {
