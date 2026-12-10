@@ -1067,9 +1067,24 @@ class ConfigRepository(private val store: KeyValueStore) {
         return RestoreResult(addedSubs.size, addedProfiles.size)
     }
 
+    private val accountChangeListeners = mutableListOf<(String?) -> Unit>()
+
+    /** Registers a callback fired when the signed-in account (panel.phone) changes. */
+    fun onAccountChanged(listener: (String?) -> Unit) {
+        accountChangeListeners.add(listener)
+    }
+
     fun getExtra(key: String): String? = store.getString("extra:$key")
 
-    fun putExtra(key: String, value: String?) = store.putString("extra:$key", value)
+    fun putExtra(key: String, value: String?) {
+        store.putString("extra:$key", value)
+        if (key == "panel.phone") {
+            val phone = value?.filter { it.isDigit() }
+            accountChangeListeners.forEach { listener ->
+                runCatching { listener(phone) }
+            }
+        }
+    }
 
     fun dnsProfiles(): List<VpnProfile> = _profiles.value.filter {
         it.source is ProfileSource.DnsTunnel || it.source is ProfileSource.MasterDns
