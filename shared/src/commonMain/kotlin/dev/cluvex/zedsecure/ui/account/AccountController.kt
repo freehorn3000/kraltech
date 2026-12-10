@@ -10,6 +10,7 @@ import dev.cluvex.zedsecure.data.account.PanelSession
 import dev.cluvex.zedsecure.data.account.PanelSubscription
 import dev.cluvex.zedsecure.data.account.PanelWallet
 import dev.cluvex.zedsecure.data.config.ConfigRepository
+import dev.cluvex.zedsecure.ui.platform.Platform
 import dev.cluvex.zedsecure.domain.config.AutoSelectIds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -66,6 +67,7 @@ class AccountController(
     private val repository: ConfigRepository,
     private val client: PanelClient,
     private val session: PanelSession,
+    private val platform: Platform,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -645,7 +647,7 @@ class AccountController(
 
     private fun saveCredentials(phone: String, password: String) {
         repository.putExtra("account.savedPhone", phone)
-        repository.putExtra("account.savedPassword", password)
+        repository.putExtra("account.savedPassword", platform.encryptSecret(password))
     }
 
     private companion object {

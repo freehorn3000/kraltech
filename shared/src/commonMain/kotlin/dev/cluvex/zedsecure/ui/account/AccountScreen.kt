@@ -94,6 +94,7 @@ fun AccountScreen(
     onAutoUpdateChange: (Boolean) -> Unit,
     onActiveChanged: () -> Unit = {},
     onLinkImported: () -> Unit = {},
+    onLoggedIn: () -> Unit = {},
 ) {
     if (baseUrl.isBlank()) {
         Box(
@@ -110,7 +111,7 @@ fun AccountScreen(
         return
     }
 
-    val controller = rememberAccountController(repository, baseUrl)
+    val controller = rememberAccountController(repository, baseUrl, platform)
     val ui by controller.state.collectAsState()
     val platform = LocalPlatform.current
     val scope = rememberCoroutineScope()
@@ -123,6 +124,15 @@ fun AccountScreen(
             controller.openRegister(invite)
         } else {
             controller.refresh()
+        }
+    }
+
+    var wasLogin by remember { mutableStateOf(false) }
+    LaunchedEffect(ui.stage) {
+        if (ui.stage == AccountStage.Login) wasLogin = true
+        if (wasLogin && ui.stage == AccountStage.Account) {
+            wasLogin = false
+            onLoggedIn()
         }
     }
 
@@ -177,7 +187,7 @@ fun AccountScreen(
                         otpSent = ui.otpSent,
                         otpMasked = ui.otpMasked,
                         savedPhone = repository.getExtra("account.savedPhone").orEmpty(),
-                        savedPassword = repository.getExtra("account.savedPassword").orEmpty(),
+                        savedPassword = platform.decryptSecret(repository.getExtra("account.savedPassword").orEmpty()),
                         biometricAvailable = platform.supportsBiometric,
                         onLogin = controller::login,
                         onRequestOtp = controller::requestOtp,
@@ -1869,9 +1879,9 @@ fun WalletTabScreen(
     innerPadding: PaddingValues,
     onOpenAccount: () -> Unit,
 ) {
-    val controller = rememberAccountController(repository, baseUrl)
-    val ui by controller.state.collectAsState()
     val platform = LocalPlatform.current
+    val controller = rememberAccountController(repository, baseUrl, platform)
+    val ui by controller.state.collectAsState()
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(controller) { controller.refresh() }
@@ -1922,7 +1932,8 @@ fun OrdersTabScreen(
     innerPadding: PaddingValues,
     onOpenAccount: () -> Unit,
 ) {
-    val controller = rememberAccountController(repository, baseUrl)
+    val platform = LocalPlatform.current
+    val controller = rememberAccountController(repository, baseUrl, platform)
     val ui by controller.state.collectAsState()
 
     LaunchedEffect(controller) { controller.refresh() }

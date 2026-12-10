@@ -79,7 +79,12 @@ fun MainScaffold(
     appVersion: String = "",
 ) {
     val platform = dev.cluvex.zedsecure.ui.platform.LocalPlatform.current
-    var current by rememberSaveable { mutableStateOf(TopDestination.Home) }
+    var current by rememberSaveable {
+        mutableStateOf(
+            if (configRepository.getExtra("panel.cookie").isNullOrBlank()) TopDestination.Account
+            else TopDestination.Home,
+        )
+    }
 
     var setupDone by rememberSaveable {
         mutableStateOf(settings.onboardingVersion >= dev.cluvex.zedsecure.ui.onboarding.ONBOARDING_VERSION)
@@ -447,6 +452,7 @@ fun MainScaffold(
                     onLinkImported = {
                         onUpdateSettings { it.copy(connectCoachPending = true) }
                     },
+                    onLoggedIn = { current = TopDestination.Home },
                 )
                 TopDestination.Wallet -> dev.cluvex.zedsecure.ui.account.WalletTabScreen(
                     baseUrl = dev.cluvex.zedsecure.platform.AppInfo.accountUrl,

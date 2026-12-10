@@ -238,6 +238,61 @@ class AndroidPlatform(
         }.onFailure { onResult(false) }
     }
 
+    private val secretKeyAlias = "zedsecure.saved-password"
+
+    private fun getOrCreateSecretKey(): javax.crypto.SecretKey {
+        val ks = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        ks.getKey(secretKeyAlias, null)?.let { return it as javax.crypto.SecretKey }
+        val spec = android.security.keystore.KeyGenParameterSpec.Builder(
+            secretKeyAlias,
+            android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or android.security.keystore.KeyProperties.PURPOSE_DECRYPT,
+        )
+            .setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .build()
+        val gen = javax.crypto.KeyGenerator.getInstance(
+            android.security.keystore.KeyProperties.KEY_ALGORITHM_AES,
+            "AndroidKeyStore",
+        )
+        gen.init(spec)
+        return gen.generateKey()
+    }
+
+    override fun encryptSecret(value: String): String {
+        if (value.isEmpty()) return value
+        return try {
+            val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
+            val iv = cipher.iv
+            val ct = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
+            val combined = iv + ct
+            android.util.Base64.encodeToString(combined, android.util.Base64.NO_WRAP)
+        } catch (e: Throwable) {
+            dev.cluvex.zedsecure.core.AppLog.w("AndroidPlatform", "could not encrypt secret", e)
+            ""
+        }
+    }
+
+    override fun decryptSecret(value: String): String {
+        if (value.isEmpty()) return value
+        return try {
+            val combined = android.util.Base64.decode(value, android.util.Base64.NO_WRAP)
+            if (combined.size <= 12) return ""
+            val iv = combined.copyOfRange(0, 12)
+            val ct = combined.copyOfRange(12, combined.size)
+            val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(
+                javax.crypto.Cipher.DECRYPT_MODE,
+                getOrCreateSecretKey(),
+                javax.crypto.spec.GCMParameterSpec(128, iv),
+            )
+            String(cipher.doFinal(ct), Charsets.UTF_8)
+        } catch (e: Throwable) {
+            ""
+        }
+    }
+
     override fun toast(message: String) {
         mainHandler.post { Toast.makeText(context, message, Toast.LENGTH_SHORT).show() }
     }

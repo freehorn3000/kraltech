@@ -41,6 +41,12 @@ interface Platform {
         onResult(false)
     }
 
+    /** Protects a secret (such as a saved password) while it is stored on the device. */
+    fun encryptSecret(value: String): String = value
+
+    /** Restores a secret protected by [encryptSecret]. Returns an empty string on failure. */
+    fun decryptSecret(value: String): String = value
+
     fun toast(message: String)
 
     fun shareFiles(files: List<Pair<String, ByteArray>>) {}

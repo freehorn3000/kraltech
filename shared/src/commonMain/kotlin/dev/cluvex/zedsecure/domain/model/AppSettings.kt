@@ -277,7 +277,7 @@ data class AppSettings(
 
     val notifStyle: NotifStyle = NotifStyle.Bento,
 
-    val onboardingVersion: Int = 0,
+    val onboardingVersion: Int = 2,
 
     val connectCoachPending: Boolean = false,
     val connectCoachSeen: Boolean = false,
