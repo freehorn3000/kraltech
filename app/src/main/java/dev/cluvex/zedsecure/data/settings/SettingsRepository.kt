@@ -51,6 +51,11 @@ class SettingsRepository(context: Context) {
             if (stored == null || stored == "Pixel" || stored == "Portal") edit.putString("app_design", AppDesign.Bento.name)
             edit.putBoolean(KEY_BENTO_INTRO, true).apply()
         }
+        if (!prefs.getBoolean(KEY_KILL_SWITCH_HARDENED, false)) {
+            val edit = prefs.edit()
+            edit.putBoolean("kill_switch", true)
+            edit.putBoolean(KEY_KILL_SWITCH_HARDENED, true).apply()
+        }
         return AppSettings(
 
             themeMode = prefs.enum("theme_mode", d.themeMode),
@@ -522,6 +527,7 @@ class SettingsRepository(context: Context) {
         private const val PREFS_NAME = "zed_settings"
         private const val KEY_ROUTING_DEFAULTS_MIGRATED = "routing_defaults_migrated"
         private const val KEY_BENTO_INTRO = "bento_design_intro"
+        private const val KEY_KILL_SWITCH_HARDENED = "kill_switch_hardened_v1"
         private const val LEGACY_RENDEZVOUS = "amp"
         private const val LEGACY_DIRECT_DNS = "223.5.5.5"
 

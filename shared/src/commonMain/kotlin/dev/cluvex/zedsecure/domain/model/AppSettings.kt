@@ -467,7 +467,7 @@ data class AppSettings(
     val sshCompression: Boolean = false,
     val sshMaxChannels: Int = 16,
 
-    val killSwitch: Boolean = false,
+    val killSwitch: Boolean = true,
 
     val torBridgesMode: String = "none",
 
