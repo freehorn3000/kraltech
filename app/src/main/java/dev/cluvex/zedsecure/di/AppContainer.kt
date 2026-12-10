@@ -24,7 +24,10 @@ import libv2ray.Libv2ray
 class AppContainer(context: Context) {
     val settingsRepository: SettingsRepository = SettingsRepository(context)
     val configRepository: ConfigRepository = ConfigRepository(AndroidKeyValueStore(context, "zed_configs"))
-    configRepository.onAccountChanged { phone -> settingsRepository.switchAccount(phone) }
+
+    init {
+        configRepository.onAccountChanged { phone -> settingsRepository.switchAccount(phone) }
+    }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
