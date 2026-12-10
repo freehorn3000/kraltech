@@ -111,9 +111,9 @@ fun AccountScreen(
         return
     }
 
+    val platform = LocalPlatform.current
     val controller = rememberAccountController(repository, baseUrl, platform)
     val ui by controller.state.collectAsState()
-    val platform = LocalPlatform.current
     val scope = rememberCoroutineScope()
 
     // A tapped invitation link leaves its token here; open the form straight away.
