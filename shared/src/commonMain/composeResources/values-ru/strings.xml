@@ -1653,6 +1653,8 @@
     <string name="settings_group_notification">Уведомление</string>
     <string name="nav_subs">Подписки</string>
     <string name="nav_account">Аккаунт</string>
+    <string name="nav_wallet">Кошелёк</string>
+    <string name="nav_orders">Заказы</string>
     <string name="account_not_configured">В этой сборке страница аккаунта не настроена.</string>
     <string name="account_open_browser">Открыть в браузере</string>
     <string name="nav_speed">Скорость</string>

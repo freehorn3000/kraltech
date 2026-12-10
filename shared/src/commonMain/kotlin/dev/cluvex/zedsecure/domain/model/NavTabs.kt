@@ -1,12 +1,12 @@
 package dev.cluvex.zedsecure.domain.model
 
-enum class NavTab { Home, Servers, Subscriptions, Account, Vault, SpeedTest, Map, Logs, Routing, Apps, Settings }
+enum class NavTab { Home, Servers, Subscriptions, Account, Vault, SpeedTest, Map, Logs, Routing, Apps, Settings, Orders, Wallet }
 
 object NavTabs {
     const val MAX = 5
 
     val DEFAULT: List<NavTab> =
-        listOf(NavTab.Home, NavTab.Servers, NavTab.Account, NavTab.Vault, NavTab.Settings)
+        listOf(NavTab.Home, NavTab.Orders, NavTab.Wallet, NavTab.Account, NavTab.Settings)
 
     val FIXED: Set<NavTab> = setOf(NavTab.Home, NavTab.Settings)
 

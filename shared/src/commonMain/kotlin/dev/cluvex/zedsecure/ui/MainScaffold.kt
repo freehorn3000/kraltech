@@ -448,6 +448,18 @@ fun MainScaffold(
                         onUpdateSettings { it.copy(connectCoachPending = true) }
                     },
                 )
+                TopDestination.Wallet -> dev.cluvex.zedsecure.ui.account.WalletTabScreen(
+                    baseUrl = dev.cluvex.zedsecure.platform.AppInfo.accountUrl,
+                    repository = configRepository,
+                    innerPadding = innerPadding,
+                    onOpenAccount = { current = TopDestination.Account },
+                )
+                TopDestination.Orders -> dev.cluvex.zedsecure.ui.account.OrdersTabScreen(
+                    baseUrl = dev.cluvex.zedsecure.platform.AppInfo.accountUrl,
+                    repository = configRepository,
+                    innerPadding = innerPadding,
+                    onOpenAccount = { current = TopDestination.Account },
+                )
                 TopDestination.Logs -> dev.cluvex.zedsecure.ui.navigation.LogsTabPage(innerPadding)
                 TopDestination.SpeedTest -> dev.cluvex.zedsecure.ui.components.ProvidePageBack(null) {
                     dev.cluvex.zedsecure.ui.speedtest.SpeedTestScreen(

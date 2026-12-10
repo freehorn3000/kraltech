@@ -19,6 +19,8 @@ import dev.cluvex.zedsecure.shared.resources.nav_home
 import dev.cluvex.zedsecure.shared.resources.nav_locked
 import dev.cluvex.zedsecure.shared.resources.nav_logs
 import dev.cluvex.zedsecure.shared.resources.nav_map
+import dev.cluvex.zedsecure.shared.resources.nav_orders
+import dev.cluvex.zedsecure.shared.resources.nav_wallet
 import dev.cluvex.zedsecure.shared.resources.nav_routing
 import dev.cluvex.zedsecure.shared.resources.nav_servers
 import dev.cluvex.zedsecure.shared.resources.nav_settings
@@ -42,7 +44,9 @@ enum class TopDestination(
     Logs(Res.string.nav_logs, Res.drawable.ic_description, NavTab.Logs),
     Routing(Res.string.nav_routing, Res.drawable.ic_fill_alt_route, NavTab.Routing),
     Apps(Res.string.nav_apps, Res.drawable.ic_fill_apps, NavTab.Apps),
-    Settings(Res.string.nav_settings, Res.drawable.ic_settings, NavTab.Settings);
+    Settings(Res.string.nav_settings, Res.drawable.ic_settings, NavTab.Settings),
+    Orders(Res.string.nav_orders, Res.drawable.ic_description, NavTab.Orders),
+    Wallet(Res.string.nav_wallet, Res.drawable.ic_wallet, NavTab.Wallet);
 
     companion object {
         fun of(tab: NavTab): TopDestination = entries.first { it.tab == tab }

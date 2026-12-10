@@ -110,14 +110,7 @@ fun AccountScreen(
         return
     }
 
-    val session = remember(repository) {
-        PanelSession(
-            get = { key -> repository.getExtra(key) },
-            put = { key, value -> repository.putExtra(key, value) },
-        )
-    }
-    val client = remember(baseUrl, session) { PanelClient(baseUrl, session) }
-    val controller = remember(repository, client) { AccountController(repository, client, session) }
+    val controller = rememberAccountController(repository, baseUrl)
     val ui by controller.state.collectAsState()
     val platform = LocalPlatform.current
     val scope = rememberCoroutineScope()
@@ -1038,17 +1031,21 @@ private fun TopBar(
 }
 
 @Composable
-private fun ScreenHeader(title: String, onBack: () -> Unit) {
+private fun ScreenHeader(title: String, onBack: (() -> Unit)? = null) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Text(
-            text = "بازگشت",
-            style = TextStyle(color = TextMuted, fontSize = 12.sp),
-            modifier = Modifier.clickable { onBack() },
-        )
+        if (onBack != null) {
+            Text(
+                text = "بازگشت",
+                style = TextStyle(color = TextMuted, fontSize = 12.sp),
+                modifier = Modifier.clickable { onBack() },
+            )
+        } else {
+            Spacer(Modifier.size(40.dp))
+        }
         Text(
             text = title,
             style = TextStyle(color = TextMain, fontSize = 17.sp, fontWeight = FontWeight.Bold),
@@ -1360,8 +1357,9 @@ private fun WalletBlock(
     ui: AccountUi,
     onTopUp: () -> Unit,
     onOrders: () -> Unit,
+    showOrders: Boolean = true,
     onRefresh: () -> Unit,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)? = null,
 ) {
     val wallet = ui.wallet
     ScreenHeader(title = "کیف پول", onBack = onBack)
@@ -1393,7 +1391,9 @@ private fun WalletBlock(
     }
 
     LimeButton(text = "شارژ کیف پول  +", enabled = !ui.busy, onClick = onTopUp)
-    PurpleButton(text = "سفارش‌های من", enabled = !ui.busy, onClick = onOrders)
+    if (showOrders) {
+        PurpleButton(text = "سفارش‌های من", enabled = !ui.busy, onClick = onOrders)
+    }
 
     val topups = wallet?.topups.orEmpty()
     if (topups.isNotEmpty()) {
@@ -1622,7 +1622,7 @@ private fun OrdersBlock(
     onPay: (String) -> Unit,
     onRenew: () -> Unit,
     onRefresh: () -> Unit,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)? = null,
 ) {
     ScreenHeader(title = "سفارش‌های من", onBack = onBack)
 
@@ -1748,6 +1748,138 @@ private fun NoticesBlock(ui: AccountUi, onRefresh: () -> Unit, onBack: () -> Uni
         modifier = Modifier.fillMaxWidth().clickable { onRefresh() }.padding(vertical = 6.dp),
         textAlign = TextAlign.Center,
     )
+}
+
+/* ------------------------------------------------------------- tab pages -- */
+
+/*
+ * The wallet and orders tabs use the same panel session as the account tab,
+ * so the customer never leaves the app for a top-up, a payment or a renewal.
+ */
+
+@Composable
+private fun TabFrame(innerPadding: PaddingValues, content: @Composable ColumnScope.() -> Unit) {
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .background(Brush.verticalGradient(listOf(BgTop, BgBottom))),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                content()
+                Spacer(Modifier.height(6.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun SignInCard(text: String, onOpenAccount: () -> Unit) {
+    DarkCard {
+        Text(
+            text = "برای دیدن این بخش وارد حساب شوید",
+            style = TextStyle(color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.Bold),
+        )
+        Text(text = text, style = TextStyle(color = TextMuted, fontSize = 12.sp))
+        LimeButton(text = "ورود / ثبت‌نام  ←", enabled = true, onClick = onOpenAccount)
+    }
+}
+
+@Composable
+fun WalletTabScreen(
+    baseUrl: String,
+    repository: ConfigRepository,
+    innerPadding: PaddingValues,
+    onOpenAccount: () -> Unit,
+) {
+    val controller = rememberAccountController(repository, baseUrl)
+    val ui by controller.state.collectAsState()
+    val platform = LocalPlatform.current
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(controller) { controller.refresh() }
+    LaunchedEffect(controller, ui.stage) {
+        if (ui.stage == AccountStage.Account) controller.openWallet()
+    }
+
+    TabFrame(innerPadding) {
+        ui.error?.let { MessageCard(text = it, accent = Danger) }
+        ui.notice?.let { MessageCard(text = it, accent = Lime) }
+
+        when (ui.stage) {
+            AccountStage.Login -> SignInCard(
+                text = "موجودی و شارژ کارت‌به‌کارت فقط بعد از ورود نمایش داده می‌شود.",
+                onOpenAccount = onOpenAccount,
+            )
+
+            AccountStage.Wallet -> WalletBlock(
+                ui = ui,
+                onTopUp = controller::openTopUp,
+                onOrders = {},
+                showOrders = false,
+                onRefresh = controller::openWallet,
+            )
+
+            AccountStage.TopUp -> TopUpBlock(
+                ui = ui,
+                onPick = {
+                    scope.launch {
+                        val picked = platform.pickFileBytes()
+                        if (picked != null) controller.pickTopUpReceipt(picked.name, picked.bytes)
+                    }
+                },
+                onClearPick = controller::clearTopUpReceipt,
+                onSubmit = controller::submitTopUp,
+                onBack = controller::backToWallet,
+            )
+
+            else -> LoadingBlock()
+        }
+    }
+}
+
+@Composable
+fun OrdersTabScreen(
+    baseUrl: String,
+    repository: ConfigRepository,
+    innerPadding: PaddingValues,
+    onOpenAccount: () -> Unit,
+) {
+    val controller = rememberAccountController(repository, baseUrl)
+    val ui by controller.state.collectAsState()
+
+    LaunchedEffect(controller) { controller.refresh() }
+    LaunchedEffect(controller, ui.stage) {
+        if (ui.stage == AccountStage.Account) controller.openOrders()
+    }
+
+    TabFrame(innerPadding) {
+        ui.error?.let { MessageCard(text = it, accent = Danger) }
+        ui.notice?.let { MessageCard(text = it, accent = Lime) }
+
+        when (ui.stage) {
+            AccountStage.Login -> SignInCard(
+                text = "سفارش‌ها و تمدید اشتراک فقط بعد از ورود نمایش داده می‌شود.",
+                onOpenAccount = onOpenAccount,
+            )
+
+            AccountStage.Orders -> OrdersBlock(
+                ui = ui,
+                onPay = controller::payOrderFromWallet,
+                onRenew = controller::renewWithWallet,
+                onRefresh = controller::openOrders,
+            )
+
+            else -> LoadingBlock()
+        }
+    }
 }
 
 private fun statusColor(status: String): Color = when (status) {

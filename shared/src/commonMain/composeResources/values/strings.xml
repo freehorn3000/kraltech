@@ -1652,6 +1652,8 @@
     <string name="settings_group_notification">Notification</string>
     <string name="nav_subs">Subscriptions</string>
     <string name="nav_account">Account</string>
+    <string name="nav_wallet">Wallet</string>
+    <string name="nav_orders">Orders</string>
     <string name="account_not_configured">No account page is configured for this build.</string>
     <string name="account_open_browser">Open in browser</string>
     <string name="nav_speed">Speed test</string>

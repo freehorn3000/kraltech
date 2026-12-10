@@ -130,6 +130,8 @@ fun glassTabIcon(destination: TopDestination): ImageVector = when (destination) 
     TopDestination.Routing -> GlassIcons.Routing
     TopDestination.Apps -> GlassIcons.Apps
     TopDestination.Settings -> GlassIcons.Gear
+    TopDestination.Orders -> GlassIcons.Logs
+    TopDestination.Wallet -> GlassIcons.Lock
 }
 
 private enum class BarMode { Full, Mini, Search }

@@ -1645,6 +1645,8 @@
     <string name="settings_group_notification">نوتیفیکیشن</string>
     <string name="nav_subs">سابسکریپشن</string>
     <string name="nav_account">حساب من</string>
+    <string name="nav_wallet">کیف پول</string>
+    <string name="nav_orders">سفارش‌ها</string>
     <string name="account_not_configured">صفحهٔ حساب برای این نسخه تنظیم نشده است.</string>
     <string name="account_open_browser">بازکردن در مرورگر</string>
     <string name="nav_speed">تست سرعت</string>
