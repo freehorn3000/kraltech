@@ -34,6 +34,13 @@ class SettingsRepository(context: Context) {
     private val _settings = MutableStateFlow(read())
     val settings: StateFlow<AppSettings> = _settings.asStateFlow()
 
+    init {
+        val raw = prefs.getString("socks_password", null)
+        if (!raw.isNullOrBlank() && decryptSocks(raw) == raw) {
+            persist(_settings.value)
+        }
+    }
+
     private fun read(): AppSettings {
         val d = AppSettings(useZepTun = true, directDns = "localhost")
         if (!prefs.getBoolean(KEY_ROUTING_DEFAULTS_MIGRATED, false)) {
@@ -137,7 +144,7 @@ class SettingsRepository(context: Context) {
             socksPort = prefs.getInt("socks_port", d.socksPort),
             localProxyPort = prefs.getInt("local_proxy_port", d.localProxyPort),
             socksUsername = prefs.str("socks_username", d.socksUsername),
-            socksPassword = prefs.str("socks_password", d.socksPassword),
+            socksPassword = decryptSocks(prefs.str("socks_password", d.socksPassword)),
             lanShareAuth = prefs.getBoolean("lan_share_auth", d.lanShareAuth),
             socksEnableUdp = prefs.getBoolean("socks_udp", d.socksEnableUdp),
             remoteDns = prefs.str("remote_dns", d.remoteDns),
@@ -370,7 +377,7 @@ class SettingsRepository(context: Context) {
             putInt("socks_port", s.socksPort)
             putInt("local_proxy_port", s.localProxyPort)
             putString("socks_username", s.socksUsername)
-            putString("socks_password", s.socksPassword)
+            putString("socks_password", encryptSocks(s.socksPassword))
             putBoolean("lan_share_auth", s.lanShareAuth)
             putBoolean("socks_udp", s.socksEnableUdp)
             putString("remote_dns", s.remoteDns)
@@ -503,6 +510,59 @@ class SettingsRepository(context: Context) {
             putBoolean("auto_optimize_network", s.autoOptimizeNetwork)
             putString("ai_settings", aiJson.encodeToString(AiSettings.serializer(), s.ai))
         }.apply()
+    }
+
+    private val socksKeyAlias = "zedsecure.socks-password"
+
+    private fun getOrCreateSocksKey(): javax.crypto.SecretKey {
+        val ks = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        ks.getKey(socksKeyAlias, null)?.let { return it as javax.crypto.SecretKey }
+        val spec = android.security.keystore.KeyGenParameterSpec.Builder(
+            socksKeyAlias,
+            android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or android.security.keystore.KeyProperties.PURPOSE_DECRYPT,
+        )
+            .setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .build()
+        val gen = javax.crypto.KeyGenerator.getInstance(
+            android.security.keystore.KeyProperties.KEY_ALGORITHM_AES,
+            "AndroidKeyStore",
+        )
+        gen.init(spec)
+        return gen.generateKey()
+    }
+
+    private fun encryptSocks(value: String): String {
+        if (value.isEmpty()) return value
+        return try {
+            val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, getOrCreateSocksKey())
+            val iv = cipher.iv
+            val ct = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
+            android.util.Base64.encodeToString(iv + ct, android.util.Base64.NO_WRAP)
+        } catch (e: Throwable) {
+            value
+        }
+    }
+
+    private fun decryptSocks(value: String): String {
+        if (value.isEmpty()) return value
+        return try {
+            val combined = android.util.Base64.decode(value, android.util.Base64.NO_WRAP)
+            if (combined.size <= 12) return value
+            val iv = combined.copyOfRange(0, 12)
+            val ct = combined.copyOfRange(12, combined.size)
+            val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(
+                javax.crypto.Cipher.DECRYPT_MODE,
+                getOrCreateSocksKey(),
+                javax.crypto.spec.GCMParameterSpec(128, iv),
+            )
+            String(cipher.doFinal(ct), Charsets.UTF_8)
+        } catch (e: Throwable) {
+            value
+        }
     }
 
     private fun SharedPreferences.str(key: String, fallback: String): String =
