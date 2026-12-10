@@ -40,7 +40,7 @@ import dev.cluvex.zedsecure.ui.platform.LocalPlatform
 import dev.cluvex.zedsecure.ui.theme.ZedSecureTheme
 import kotlinx.coroutines.CompletableDeferred
 
-class MainActivity : ComponentActivity() {
+class MainActivity : androidx.fragment.app.FragmentActivity() {
     private val configRepository: ConfigRepository
         get() = (application as ZedSecureApp).container.configRepository
 
