@@ -205,6 +205,51 @@ class AndroidPlatform(
         }
     }
 
+    override val supportsBiometric: Boolean
+        get() = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P &&
+            runCatching {
+                val bm = android.hardware.biometrics.BiometricManager.from(context)
+                val result = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                    bm.canAuthenticate(android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK)
+                } else {
+                    @Suppress("DEPRECATION")
+                    bm.canAuthenticate()
+                }
+                result == android.hardware.biometrics.BiometricManager.BIOMETRIC_SUCCESS
+            }.getOrDefault(false)
+
+    override fun authenticateBiometric(title: String, subtitle: String, onResult: (Boolean) -> Unit) {
+        val activity = context as? android.app.Activity
+        if (activity == null || android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.P) {
+            onResult(false)
+            return
+        }
+        runCatching {
+            val executor = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                activity.mainExecutor
+            } else {
+                java.util.concurrent.Executors.newSingleThreadExecutor()
+            }
+            val callback = object : android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: android.hardware.biometrics.BiometricPrompt.AuthenticationResult) {
+                    onResult(true)
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    onResult(false)
+                }
+            }
+            val prompt = android.hardware.biometrics.BiometricPrompt(activity, executor, callback)
+            val builder = android.hardware.biometrics.BiometricPrompt.PromptInfo.Builder()
+                .setTitle(title)
+                .setSubtitle(subtitle)
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                builder.setAllowedAuthenticators(android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK)
+            }
+            prompt.authenticate(builder.build())
+        }.onFailure { onResult(false) }
+    }
+
     override fun toast(message: String) {
         mainHandler.post { Toast.makeText(context, message, Toast.LENGTH_SHORT).show() }
     }

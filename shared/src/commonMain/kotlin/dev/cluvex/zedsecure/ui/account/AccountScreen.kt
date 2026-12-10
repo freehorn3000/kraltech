@@ -176,11 +176,14 @@ fun AccountScreen(
                         busy = ui.busy,
                         otpSent = ui.otpSent,
                         otpMasked = ui.otpMasked,
+                        savedPhone = repository.getExtra("account.savedPhone").orEmpty(),
+                        savedPassword = repository.getExtra("account.savedPassword").orEmpty(),
+                        biometricAvailable = platform.supportsBiometric,
                         onLogin = controller::login,
                         onRequestOtp = controller::requestOtp,
                         onVerifyOtp = controller::verifyOtp,
                         onCancelOtp = controller::cancelOtp,
-                        onOpenPanel = { platform.openUri(AppInfo.accountUrl) },
+                        onForgotPassword = { platform.openUri("https://id.kraltech.ir/#/forgot") },
                         onRegister = { controller.openRegister(PendingInvite.token) },
                     )
 
@@ -297,13 +300,17 @@ private fun LoginBlock(
     busy: Boolean,
     otpSent: Boolean,
     otpMasked: String,
+    savedPhone: String = "",
+    savedPassword: String = "",
+    biometricAvailable: Boolean = false,
     onLogin: (String, String) -> Unit,
     onRequestOtp: (String) -> Unit,
     onVerifyOtp: (String) -> Unit,
     onCancelOtp: () -> Unit,
-    onOpenPanel: () -> Unit,
+    onForgotPassword: () -> Unit,
     onRegister: () -> Unit,
 ) {
+    val platform = LocalPlatform.current
     var phoneText by rememberSaveable(phone) { mutableStateOf(phone) }
     var password by rememberSaveable { mutableStateOf("") }
     var code by rememberSaveable { mutableStateOf("") }
@@ -369,6 +376,20 @@ private fun LoginBlock(
             }
         }
 
+        if (biometricAvailable && savedPhone.isNotBlank() && savedPassword.isNotBlank()) {
+            LimeButton(
+                text = "ورود با اثر انگشت / چهره",
+                enabled = !busy,
+            ) {
+                platform.authenticateBiometric(
+                    title = "ورود به ZedSecure",
+                    subtitle = "برای ورود به حساب خود تأیید کنید",
+                ) { ok ->
+                    if (ok) onLogin(savedPhone, savedPassword)
+                }
+            }
+        }
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -385,7 +406,7 @@ private fun LoginBlock(
             Text(
                 text = "فراموشی رمز عبور؟",
                 style = TextStyle(color = TextMuted, fontSize = 12.sp),
-                modifier = Modifier.clickable { onOpenPanel() },
+                modifier = Modifier.clickable { onForgotPassword() },
             )
         }
 
@@ -396,7 +417,7 @@ private fun LoginBlock(
         )
 
         Text(
-            text = "رمز روی گوشی ذخیره نمی‌شود؛ فقط نشست ورود نگه داشته می‌شود.",
+            text = "پس از ورود، رمز روی گوشی ذخیره می‌شود تا با اثر انگشت/چهره هم بتوانید وارد شوید.",
             style = TextStyle(color = TextMuted, fontSize = 10.sp),
             modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
         )

@@ -135,6 +135,7 @@ class AccountController(
         scope.launch {
             try {
                 client.login(digits, password)
+                saveCredentials(digits, password)
                 _state.value = AccountUi(stage = AccountStage.Loading)
                 refresh()
             } catch (e: PanelException) {
@@ -271,6 +272,7 @@ class AccountController(
             try {
                 val user = client.inviteComplete(token, digits, name.trim(), password)
                 val phone = user.phone.ifBlank { _state.value.invitePhone }
+                saveCredentials(phone.filter { it in '0'..'9' }, password)
                 _state.value = AccountUi(
                     stage = AccountStage.Loading,
                     phone = phone.filter { it in '0'..'9' },
@@ -611,6 +613,15 @@ class AccountController(
 
     fun logout() {
         val current = _state.value.phone
+        // Remove the VPN links the account imported into the app so the next
+        // user (or a re-login) does not inherit them.
+        repository.subscriptions.value
+            .filter { it.name == ACCOUNT_NAME }
+            .map { it.id }
+            .forEach { repository.removeSubscription(it, alsoRemoveServers = true) }
+        // Drop any password that was saved on this phone for biometric login.
+        repository.putExtra("account.savedPhone", null)
+        repository.putExtra("account.savedPassword", null)
         scope.launch { runCatching { client.logout() } }
         session.clear()
         _state.value = AccountUi(stage = AccountStage.Login, phone = current)
@@ -630,6 +641,11 @@ class AccountController(
             repository.setActive(AutoSelectIds.of(subscription.id))
         }
         return subscription?.name?.takeIf { it.isNotBlank() } ?: ACCOUNT_NAME
+    }
+
+    private fun saveCredentials(phone: String, password: String) {
+        repository.putExtra("account.savedPhone", phone)
+        repository.putExtra("account.savedPassword", password)
     }
 
     private companion object {

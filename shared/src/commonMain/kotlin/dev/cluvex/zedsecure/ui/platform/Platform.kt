@@ -35,6 +35,12 @@ interface Platform {
     fun shareText(text: String)
     fun openUri(url: String)
 
+    val supportsBiometric: Boolean get() = false
+
+    fun authenticateBiometric(title: String, subtitle: String, onResult: (Boolean) -> Unit) {
+        onResult(false)
+    }
+
     fun toast(message: String)
 
     fun shareFiles(files: List<Pair<String, ByteArray>>) {}
