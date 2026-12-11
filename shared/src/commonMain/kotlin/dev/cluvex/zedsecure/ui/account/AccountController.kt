@@ -21,7 +21,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 enum class AccountStage {
-    Loading, Login, Register, Account, Order, Pending, Success, Wallet, TopUp, TopUpDone, ReceiptError, Orders, Notices,
+    Loading, Login, Register, Account, Order, Usage, Pending, Success, Wallet, TopUp, TopUpDone, ReceiptError, Orders, Notices,
 }
 
 data class AccountUi(
@@ -61,6 +61,8 @@ data class AccountUi(
     val receiptBack: AccountStage = AccountStage.TopUp,
     val vpnOrderId: String? = null,
     val renewable: Boolean = false,
+    /** The volume package the customer picked on the «بستهٔ مصرفی» screen. */
+    val usagePlanId: String? = null,
 )
 
 /**
@@ -114,6 +116,9 @@ class AccountController(
                     vpnOrderId = order?.first,
                     renewable = order?.second ?: false,
                     notices = notices,
+                    // A message set right before a refresh (for example the result of a
+                    // volume purchase) must survive the reload.
+                    notice = _state.value.notice,
                 )
             } catch (e: PanelException) {
                 if (e.code == 401) {
@@ -337,6 +342,101 @@ class AccountController(
                 )
             } catch (e: Throwable) {
                 update { it.copy(busy = false, error = e.message ?: "ثبت سفارش انجام نشد") }
+            }
+        }
+    }
+
+    /* -------------------------------------------------------------- usage ---- */
+
+    /**
+     * Opens the «بستهٔ مصرفی» screen: the panel's volume packages, paid from the
+     * wallet. Only the volume matters here; the account's end date does not change.
+     */
+    fun openUsage() {
+        update { it.copy(stage = AccountStage.Usage, busy = true, error = null, notice = null) }
+        scope.launch {
+            val catalog = runCatching { client.catalog() }.getOrNull()
+            val wallet = runCatching { client.wallet() }.getOrNull()
+            update {
+                val plans = (catalog ?: it.catalog).plans
+                val picked = it.usagePlanId?.takeIf { id -> plans.any { plan -> plan.id == id } }
+                    ?: plans.firstOrNull { plan -> plan.volumeGb >= (it.account?.volumeGb ?: 0.0).toInt() }?.id
+                    ?: plans.firstOrNull()?.id
+                it.copy(
+                    stage = AccountStage.Usage,
+                    busy = false,
+                    catalog = catalog ?: it.catalog,
+                    wallet = wallet ?: it.wallet,
+                    walletBalanceIrial = wallet?.balanceIrial ?: it.walletBalanceIrial,
+                    usagePlanId = picked,
+                    error = if (plans.isEmpty()) "پنل هنوز بستهٔ مصرفی ندارد؛ چند دقیقهٔ دیگر دوباره تلاش کنید" else null,
+                )
+            }
+        }
+    }
+
+    fun pickUsagePlan(planId: String) = update { it.copy(usagePlanId = planId) }
+
+    fun closeUsage() {
+        update { it.copy(stage = AccountStage.Account, usagePlanId = null, error = null) }
+        refresh()
+    }
+
+    /**
+     * Buys the picked volume package from the wallet balance.
+     *
+     * With a live account the panel adds the volume to it (the end date stays as it
+     * was). Without an account the panel makes a normal order, which the customer
+     * pays with the wallet or by card transfer.
+     */
+    fun buyUsagePackage() {
+        val current = _state.value
+        val plan = current.catalog.plans.firstOrNull { it.id == current.usagePlanId }
+        if (plan == null) {
+            update { it.copy(error = "یک بسته انتخاب کنید") }
+            return
+        }
+        val balance = current.wallet?.balanceIrial ?: current.walletBalanceIrial ?: 0L
+        if (balance < plan.priceIrial) {
+            update { it.copy(error = "موجودی کیف پول برای این بسته کافی نیست؛ اول کیف پول را شارژ کنید") }
+            return
+        }
+        update { it.copy(busy = true, error = null, notice = null) }
+        scope.launch {
+            val account = current.account
+            val vpnOrderId = current.vpnOrderId
+            try {
+                if (account != null && account.active && !vpnOrderId.isNullOrBlank()) {
+                    val volumeOrderId = client.addVolume(vpnOrderId, plan.id)
+                    client.payWithWallet(volumeOrderId)
+                    val wallet = runCatching { client.wallet() }.getOrNull()
+                    _state.value = _state.value.copy(
+                        stage = AccountStage.Account,
+                        busy = false,
+                        usagePlanId = null,
+                        wallet = wallet ?: _state.value.wallet,
+                        walletBalanceIrial = wallet?.balanceIrial ?: _state.value.walletBalanceIrial,
+                        notice = "${plan.volumeGb} گیگابایت به اکانت اضافه شد و مبلغ از کیف پول کسر شد؛ پایان زمان اکانت تغییری نکرد",
+                    )
+                    refresh()
+                } else {
+                    val order = client.createVariantOrder(plan.id, session.phone.orEmpty())
+                    val detail = runCatching { client.order(order.id) }.getOrNull()
+                    _state.value = _state.value.copy(
+                        stage = AccountStage.Pending,
+                        busy = false,
+                        usagePlanId = null,
+                        orderId = order.id,
+                        cardNumber = order.cardNumber ?: _state.value.catalog.cardNumber,
+                        amountIrial = detail?.amountIrial ?: order.amountIrial ?: plan.priceIrial,
+                        paid = false,
+                        receiptName = null,
+                        receiptBytes = null,
+                        notice = "سفارش بستهٔ ${plan.volumeGb} گیگی ثبت شد؛ رسید پرداخت را همین‌جا بفرستید",
+                    )
+                }
+            } catch (e: Throwable) {
+                update { it.copy(busy = false, error = e.message ?: "خرید بستهٔ مصرفی انجام نشد") }
             }
         }
     }

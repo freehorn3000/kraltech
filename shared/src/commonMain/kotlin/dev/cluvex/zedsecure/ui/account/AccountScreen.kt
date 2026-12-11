@@ -210,6 +210,7 @@ fun AccountScreen(
                         onRefresh = controller::refresh,
                         onLogout = controller::logout,
                         onOrder = controller::openOrder,
+                        onUsage = controller::openUsage,
                         onConnect = onActiveChanged,
                         onWallet = controller::openWallet,
                         onOrders = controller::openOrders,
@@ -222,6 +223,14 @@ fun AccountScreen(
                         onPick = controller::pick,
                         onSubmit = controller::submitOrder,
                         onCancel = controller::closeOrder,
+                    )
+
+                    AccountStage.Usage -> UsageBlock(
+                        ui = ui,
+                        onPick = controller::pickUsagePlan,
+                        onBuy = controller::buyUsagePackage,
+                        onRefresh = controller::openUsage,
+                        onBack = controller::closeUsage,
                     )
 
                     AccountStage.Pending -> PaymentBlock(
@@ -253,6 +262,7 @@ fun AccountScreen(
                     AccountStage.Wallet -> WalletBlock(
                         ui = ui,
                         onTopUp = controller::openTopUp,
+                        onUsage = controller::openUsage,
                         onOrders = controller::openOrders,
                         onRefresh = controller::openWallet,
                         onBack = controller::openDashboard,
@@ -557,6 +567,7 @@ private fun DashboardBlock(
     onRefresh: () -> Unit,
     onLogout: () -> Unit,
     onOrder: () -> Unit,
+    onUsage: () -> Unit,
     onConnect: () -> Unit,
     onWallet: () -> Unit,
     onOrders: () -> Unit,
@@ -604,6 +615,7 @@ private fun DashboardBlock(
                 style = TextStyle(color = TextMuted, fontSize = 12.sp),
             )
             LimeButton(text = "ثبت سفارش جدید  🛒", enabled = !ui.busy, onClick = onOrder)
+            PurpleButton(text = "بستهٔ مصرفی (فقط حجم)", enabled = !ui.busy, onClick = onUsage)
             PurpleButton(text = "بازخوانی وضعیت", enabled = !ui.busy, onClick = onRefresh)
         }
         WalletStrip(balanceIrial = ui.walletBalanceIrial, onWallet = onWallet, onOrders = onOrders)
@@ -628,7 +640,7 @@ private fun DashboardBlock(
     ) {
         StatCard(
             title = "زمان باقی مانده",
-            value = "${fa(account.daysLeft.toString())} روز",
+            value = if (account.noTimeLimit) "بدون محدودیت" else "${fa(account.daysLeft.toString())} روز",
             modifier = Modifier.weight(1f),
         )
         StatCard(
@@ -639,8 +651,10 @@ private fun DashboardBlock(
     }
 
     LimeButton(text = "⚡  اتصال به اینترنت", enabled = true, onClick = onConnect)
+    PurpleButton(text = "بستهٔ مصرفی (فقط حجم)  ＋", enabled = !ui.busy, onClick = onUsage)
 
-    val endedOrExhausted = account.ended || account.usedGb >= account.volumeGb || account.daysLeft <= 0
+    val endedOrExhausted = account.ended || account.usedGb >= account.volumeGb ||
+        (!account.noTimeLimit && account.daysLeft <= 0)
     if (endedOrExhausted) {
         PurpleButton(
             text = if (account.ended) "تمدید اشتراک (دورهٔ جدید)" else "تمدید حجم / زمان",
@@ -725,7 +739,11 @@ private fun DetailsCard(ui: AccountUi, account: dev.cluvex.zedsecure.data.accoun
         }
         InfoRow("حجم باقی مانده", "${fa(num((account.volumeGb - account.usedGb).coerceAtLeast(0.0)))} GB")
         InfoRow("حجم مصرف شده", "${fa(num(account.usedGb))} GB از ${fa(num(account.volumeGb))} GB")
-        InfoRow("زمان باقی مانده", "${fa(account.daysLeft.toString())} روز و ${fa(account.hoursLeft.toString())} ساعت")
+        InfoRow(
+            "زمان باقی مانده",
+            if (account.noTimeLimit) "بدون محدودیت"
+            else "${fa(account.daysLeft.toString())} روز و ${fa(account.hoursLeft.toString())} ساعت",
+        )
         InfoRow(
             "کیف پول",
             ui.walletBalanceIrial?.let { "${fa(grouped(it))} تومان" } ?: "—",
@@ -812,6 +830,155 @@ private fun PackagesBlock(
             text = "بعد از ثبت سفارش، پرداخت کارت به کارت و ارسال رسید همین‌جا داخل برنامه انجام می‌شود.",
             style = TextStyle(color = TextMuted, fontSize = 11.sp),
         )
+    }
+}
+
+@Composable
+private fun UsageBlock(
+    ui: AccountUi,
+    onPick: (String) -> Unit,
+    onBuy: () -> Unit,
+    onRefresh: () -> Unit,
+    onBack: () -> Unit,
+) {
+    val plans = ui.catalog.plans
+    val balance = ui.wallet?.balanceIrial ?: ui.walletBalanceIrial ?: 0L
+    val picked = plans.firstOrNull { it.id == ui.usagePlanId }
+
+    ScreenHeader(title = "بستهٔ مصرفی", onBack = onBack)
+
+    DarkCard {
+        Text(
+            text = "فقط حجم مهم است",
+            style = TextStyle(color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.Bold),
+        )
+        Text(
+            text = "در این بسته زمان اکانت کمتر نمی‌شود. حجم بسته به اکانت اضافه می‌شود و مبلغ آن از موجودی کیف پول کم می‌شود.",
+            style = TextStyle(color = TextMuted, fontSize = 12.sp),
+        )
+    }
+
+    if (plans.isEmpty()) {
+        DarkCard {
+            Text(
+                text = "بسته‌ای برای خرید نیست",
+                style = TextStyle(color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.Bold),
+            )
+            Text(
+                text = "پنل هنوز بستهٔ مصرفی تعریف نکرده است. چند دقیقهٔ دیگر «بازخوانی» را بزنید یا با پشتیبانی تماس بگیرید.",
+                style = TextStyle(color = TextMuted, fontSize = 12.sp),
+            )
+            LimeButton(text = "بازخوانی", enabled = !ui.busy, onClick = onRefresh)
+        }
+        return
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        plans.forEach { plan ->
+            UsagePlanCard(
+                volumeGb = plan.volumeGb,
+                priceIrial = plan.priceIrial,
+                pricePerGbIrial = plan.pricePerGbIrial,
+                selected = plan.id == ui.usagePlanId,
+                onClick = { onPick(plan.id) },
+            )
+        }
+    }
+
+    DarkCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = (picked?.priceIrial ?: 0L).let { "${fa(grouped(it / 10))} تومان" },
+                style = TextStyle(color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.Bold),
+            )
+            Text(
+                text = "مبلغ بسته:",
+                style = TextStyle(color = TextMuted, fontSize = 12.sp),
+            )
+        }
+        InfoRow("موجودی کیف پول", "${fa(grouped(balance / 10))} تومان")
+        if (picked != null && balance >= picked.priceIrial) {
+            InfoRow("موجودی بعد از خرید", "${fa(grouped((balance - picked.priceIrial) / 10))} تومان")
+        }
+        LimeButton(
+            text = "خرید و افزودن حجم",
+            enabled = !ui.busy && picked != null && balance >= (picked?.priceIrial ?: 0L),
+            onClick = onBuy,
+        )
+        if (picked != null && balance < picked.priceIrial) {
+            Text(
+                text = "موجودی کیف پول برای این بسته کافی نیست؛ اول کیف پول را شارژ کنید.",
+                style = TextStyle(color = Danger, fontSize = 11.sp),
+            )
+        }
+        Text(
+            text = "پرداخت فقط از موجودی کیف پول انجام می‌شود. اگر اکانت فعالی نباشد، سفارش ثبت می‌شود و پرداخت کارت به کارت ادامه پیدا می‌کند.",
+            style = TextStyle(color = TextMuted, fontSize = 11.sp),
+        )
+    }
+}
+
+@Composable
+private fun UsagePlanCard(
+    volumeGb: Int,
+    priceIrial: Long,
+    pricePerGbIrial: Long,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                color = if (selected) Color(0xFF232B18) else CardBg,
+                shape = RoundedCornerShape(20.dp),
+            )
+            .border(
+                width = if (selected) 1.5.dp else 1.dp,
+                color = if (selected) Lime else Color(0xFF2C2145),
+                shape = RoundedCornerShape(20.dp),
+            )
+            .clickable { onClick() }
+            .padding(16.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(22.dp)
+                .background(
+                    color = if (selected) Lime else Color.Transparent,
+                    shape = CircleShape,
+                )
+                .border(1.5.dp, if (selected) Lime else TextMuted, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (selected) {
+                Text("✓", style = TextStyle(color = Ink, fontSize = 12.sp, fontWeight = FontWeight.Bold))
+            }
+        }
+        Column(
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = "${fa(volumeGb.toString())} گیگابایت",
+                style = TextStyle(color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.Bold),
+            )
+            Text(
+                text = "هر گیگ ${fa(grouped(pricePerGbIrial / 10))} تومان · بدون محدودیت زمان",
+                style = TextStyle(color = TextMuted, fontSize = 11.sp),
+            )
+            Text(
+                text = "${fa(grouped(priceIrial / 10))} تومان",
+                style = TextStyle(color = if (selected) Lime else TextMuted, fontSize = 12.sp),
+            )
+        }
+        CylinderIcon()
     }
 }
 
@@ -1451,6 +1618,7 @@ private fun WalletStrip(balanceIrial: Long?, onWallet: () -> Unit, onOrders: () 
 private fun WalletBlock(
     ui: AccountUi,
     onTopUp: () -> Unit,
+    onUsage: () -> Unit,
     onOrders: () -> Unit,
     showOrders: Boolean = true,
     onRefresh: () -> Unit,
@@ -1486,6 +1654,7 @@ private fun WalletBlock(
     }
 
     LimeButton(text = "شارژ کیف پول  +", enabled = !ui.busy, onClick = onTopUp)
+    PurpleButton(text = "بستهٔ مصرفی (فقط حجم)  ＋", enabled = !ui.busy, onClick = onUsage)
     if (showOrders) {
         PurpleButton(text = "سفارش‌های من", enabled = !ui.busy, onClick = onOrders)
     }
@@ -2047,9 +2216,18 @@ fun WalletTabScreen(
             AccountStage.Wallet -> WalletBlock(
                 ui = ui,
                 onTopUp = controller::openTopUp,
+                onUsage = controller::openUsage,
                 onOrders = {},
                 showOrders = false,
                 onRefresh = controller::openWallet,
+            )
+
+            AccountStage.Usage -> UsageBlock(
+                ui = ui,
+                onPick = controller::pickUsagePlan,
+                onBuy = controller::buyUsagePackage,
+                onRefresh = controller::openUsage,
+                onBack = { controller.openWallet() },
             )
 
             AccountStage.TopUp -> TopUpBlock(

@@ -7,6 +7,7 @@ import dev.cluvex.zedsecure.platform.httpPostBinary
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -60,6 +61,8 @@ data class PanelAccount(
     val ended: Boolean,
     val live: Boolean,
     val walletBalanceIrial: Long? = null,
+    /** True when the panel sets no end date: only the volume matters. */
+    val noTimeLimit: Boolean = false,
 ) {
     val active: Boolean get() = hasAccount && !ended
 }
@@ -77,12 +80,25 @@ data class PanelCatalog(
     val durations: List<Int>,
     val cardNumber: String?,
     private val prices: Map<String, Long>,
+    /** The panel's own volume packages; the price only depends on the volume. */
+    val plans: List<PanelPlan> = emptyList(),
 ) {
     fun priceIrial(volumeGb: Int, days: Int): Long? = prices["$volumeGb:$days"]
 
     companion object {
         val EMPTY = PanelCatalog(emptyList(), emptyList(), null, emptyMap())
     }
+}
+
+/** One volume package of the panel; `days` is null for a package without a time limit. */
+data class PanelPlan(
+    val id: String,
+    val title: String,
+    val volumeGb: Int,
+    val days: Int?,
+    val priceIrial: Long,
+) {
+    val pricePerGbIrial: Long get() = if (volumeGb > 0) priceIrial / volumeGb else 0L
 }
 
 data class PanelTx(
@@ -279,6 +295,7 @@ class PanelClient(
             ended = body.bool("ended") ?: false,
             live = body.bool("live") ?: false,
             walletBalanceIrial = body.num("wallet_balance", "walletBalance", "balance", "wallet")?.toLong(),
+            noTimeLimit = body["days_left"] is JsonNull || (body.bool("unlimited_days") ?: false),
         )
     }
 
@@ -307,6 +324,26 @@ class PanelClient(
             val price = item.num("price_rial", "priceRial", "price")?.toLong() ?: return@forEach
             prices.getOrPut("$gb:$days") { price }
         }
+        val plans = ((root["products"] as? JsonArray).orEmpty())
+            .mapNotNull { it as? JsonObject }
+            .filter { (it.str("kind") ?: "").lowercase() == "vpn" }
+            .flatMap { product -> (product["variants"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject } }
+            .filter { it.bool("is_active") != false }
+            .mapNotNull { variant ->
+                val gb = variant.num("gb")?.toInt() ?: return@mapNotNull null
+                val price = variant.num("price_rial", "priceRial", "price")?.toLong() ?: return@mapNotNull null
+                val id = variant.str("id").orEmpty()
+                if (gb <= 0 || price <= 0L || id.isBlank()) return@mapNotNull null
+                PanelPlan(
+                    id = id,
+                    title = variant.str("title").orEmpty(),
+                    volumeGb = gb,
+                    days = variant.num("duration_days")?.toInt()?.takeIf { it > 0 },
+                    priceIrial = price,
+                )
+            }
+            .distinctBy { it.volumeGb }
+            .sortedBy { it.volumeGb }
         return PanelCatalog(
             volumes = volumes.distinct().sorted(),
             durations = durations.distinct().sorted(),
@@ -314,6 +351,7 @@ class PanelClient(
                 ?.str("cardNumber", "card_number", "card")
                 ?.filter { it.isDigit() || it == ' ' || it == '-' },
             prices = prices,
+            plans = plans,
         )
     }
 
@@ -546,6 +584,53 @@ class PanelClient(
     suspend fun renewWithWallet(orderId: String): Long? {
         val root = call("POST", "/api/orders/$orderId/renew/wallet", body = "{}")
         return root.num("amount_rial")?.toLong()
+    }
+
+    /**
+     * Adds one volume package to the live account. The panel creates a new order
+     * that still needs a payment; the caller pays it next.
+     */
+    suspend fun addVolume(orderId: String, variantId: String): String {
+        val root = call(
+            method = "POST",
+            path = "/api/orders/$orderId/add-volume",
+            body = buildJsonObject { put("variantId", variantId) }.toString(),
+        )
+        return root.obj("order")?.str("id")
+            ?: root.str("order_id", "id")
+            ?: throw PanelException("شناسهٔ سفارش افزایش حجم از پنل برنگشت")
+    }
+
+    /** Buys one volume package for a phone that has no account yet. */
+    suspend fun createVariantOrder(variantId: String, phone: String): PanelOrder {
+        val root = call(
+            method = "POST",
+            path = "/api/orders",
+            body = buildJsonObject {
+                put("kind", "vpn")
+                put("phone", phone.filter { it in '0'..'9' })
+                put(
+                    "items",
+                    JsonArray(
+                        listOf(
+                            buildJsonObject {
+                                put("variantId", variantId)
+                                put("qty", 1)
+                            },
+                        ),
+                    ),
+                )
+            }.toString(),
+        )
+        val order = root.obj("order") ?: root
+        val payment = order.obj("payment") ?: order.obj("pay")
+        return PanelOrder(
+            id = order.str("id", "order_id", "code").orEmpty(),
+            cardNumber = order.str("card_number", "cardNumber", "card")
+                ?: payment?.str("card_number", "cardNumber", "card"),
+            amountIrial = order.num("amount", "price", "payable_amount", "total")?.toLong()
+                ?: payment?.num("amount", "price")?.toLong(),
+        )
     }
 
     suspend fun orders(limit: Int = 20): List<PanelOrderRow> {
