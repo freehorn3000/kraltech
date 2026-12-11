@@ -608,14 +608,14 @@ private fun DashboardBlock(
             )
             Text(
                 text = if (account.ended) {
-                    "حجم یا زمان اکانت قبلی تمام شده است. با ثبت سفارش جدید، بعد از تأیید مدیر اکانت تازه ساخته و لینکش خودکار در برنامه ثبت می‌شود."
+                    "زمان یا حجم اکانت قبلی تمام شده است. برای هر شماره فقط یک اکانت ساخته می‌شود؛ با بستهٔ مصرفی همین اکانت را با کیف پول دوباره فعال کنید."
                 } else {
                     "سفارش جدید ثبت کنید؛ بعد از تأیید مدیر، لینک اتصال خودکار در برنامه ثبت می‌شود."
                 },
                 style = TextStyle(color = TextMuted, fontSize = 12.sp),
             )
-            LimeButton(text = "ثبت سفارش جدید  🛒", enabled = !ui.busy, onClick = onOrder)
-            PurpleButton(text = "بستهٔ مصرفی (فقط حجم)", enabled = !ui.busy, onClick = onUsage)
+            LimeButton(text = "بستهٔ مصرفی با کیف پول  ＋", enabled = !ui.busy, onClick = onUsage)
+            PurpleButton(text = "ثبت سفارش جدید  🛒", enabled = !ui.busy, onClick = onOrder)
             PurpleButton(text = "بازخوانی وضعیت", enabled = !ui.busy, onClick = onRefresh)
         }
         WalletStrip(balanceIrial = ui.walletBalanceIrial, onWallet = onWallet, onOrders = onOrders)
@@ -853,7 +853,7 @@ private fun UsageBlock(
             style = TextStyle(color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.Bold),
         )
         Text(
-            text = "در این بسته زمان اکانت کمتر نمی‌شود. حجم بسته به اکانت اضافه می‌شود و مبلغ آن از موجودی کیف پول کم می‌شود.",
+            text = "در این بسته زمان اکانت کمتر نمی‌شود. حجم بسته به اکانت اضافه می‌شود و مبلغ آن از موجودی کیف پول کم می‌شود. اگر زمان یا حجم اکانت تمام شده باشد، همین بسته آن را دوباره فعال می‌کند.",
             style = TextStyle(color = TextMuted, fontSize = 12.sp),
         )
     }
@@ -916,7 +916,7 @@ private fun UsageBlock(
             )
         }
         Text(
-            text = "پرداخت فقط از موجودی کیف پول انجام می‌شود. اگر اکانت فعالی نباشد، سفارش ثبت می‌شود و پرداخت کارت به کارت ادامه پیدا می‌کند.",
+            text = "پرداخت فقط از موجودی کیف پول انجام می‌شود و اکانت بلافاصله به‌روز می‌شود. برای هر شماره یک اکانت دارید؛ اکانت تازه ساخته نمی‌شود.",
             style = TextStyle(color = TextMuted, fontSize = 11.sp),
         )
     }

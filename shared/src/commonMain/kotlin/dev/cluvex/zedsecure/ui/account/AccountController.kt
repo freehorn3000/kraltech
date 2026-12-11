@@ -385,9 +385,11 @@ class AccountController(
     /**
      * Buys the picked volume package from the wallet balance.
      *
-     * With a live account the panel adds the volume to it (the end date stays as it
-     * was). Without an account the panel makes a normal order, which the customer
-     * pays with the wallet or by card transfer.
+     * The panel makes one account per phone, so the package always goes on the
+     * customer's order: a live account gets more volume (the end date stays), and an
+     * ended account is charged with the new volume, which makes it work again.
+     * Only a customer without any order gets a new one; it is paid from the wallet
+     * when the balance is enough, else by card transfer.
      */
     fun buyUsagePackage() {
         val current = _state.value
@@ -406,34 +408,55 @@ class AccountController(
             val account = current.account
             val vpnOrderId = current.vpnOrderId
             try {
-                if (account != null && account.active && !vpnOrderId.isNullOrBlank()) {
+                if (!vpnOrderId.isNullOrBlank()) {
                     val volumeOrderId = client.addVolume(vpnOrderId, plan.id)
                     client.payWithWallet(volumeOrderId)
                     val wallet = runCatching { client.wallet() }.getOrNull()
+                    val charged = account == null || account.ended
                     _state.value = _state.value.copy(
                         stage = AccountStage.Account,
                         busy = false,
                         usagePlanId = null,
                         wallet = wallet ?: _state.value.wallet,
                         walletBalanceIrial = wallet?.balanceIrial ?: _state.value.walletBalanceIrial,
-                        notice = "${plan.volumeGb} گیگابایت به اکانت اضافه شد و مبلغ از کیف پول کسر شد؛ پایان زمان اکانت تغییری نکرد",
+                        notice = if (charged) {
+                            "اکانت ${plan.volumeGb} گیگی با کیف پول خریداری شد و جای اکانت تمام‌شده را گرفت؛ لینک اتصال خودکار به‌روز می‌شود"
+                        } else {
+                            "${plan.volumeGb} گیگابایت به اکانت اضافه شد و مبلغ از کیف پول کسر شد؛ پایان زمان اکانت تغییری نکرد"
+                        },
                     )
                     refresh()
                 } else {
                     val order = client.createVariantOrder(plan.id, session.phone.orEmpty())
-                    val detail = runCatching { client.order(order.id) }.getOrNull()
-                    _state.value = _state.value.copy(
-                        stage = AccountStage.Pending,
-                        busy = false,
-                        usagePlanId = null,
-                        orderId = order.id,
-                        cardNumber = order.cardNumber ?: _state.value.catalog.cardNumber,
-                        amountIrial = detail?.amountIrial ?: order.amountIrial ?: plan.priceIrial,
-                        paid = false,
-                        receiptName = null,
-                        receiptBytes = null,
-                        notice = "سفارش بستهٔ ${plan.volumeGb} گیگی ثبت شد؛ رسید پرداخت را همین‌جا بفرستید",
-                    )
+                    val paid = runCatching { client.payWithWallet(order.id) }.getOrNull()
+                    if (paid != null) {
+                        val wallet = runCatching { client.wallet() }.getOrNull()
+                        _state.value = _state.value.copy(
+                            stage = AccountStage.Account,
+                            busy = false,
+                            usagePlanId = null,
+                            orderId = order.id,
+                            paid = true,
+                            wallet = wallet ?: _state.value.wallet,
+                            walletBalanceIrial = wallet?.balanceIrial ?: _state.value.walletBalanceIrial,
+                            notice = "اکانت ${plan.volumeGb} گیگی با کیف پول خریداری شد؛ لینک اتصال خودکار ثبت می‌شود",
+                        )
+                        refresh()
+                    } else {
+                        val detail = runCatching { client.order(order.id) }.getOrNull()
+                        _state.value = _state.value.copy(
+                            stage = AccountStage.Pending,
+                            busy = false,
+                            usagePlanId = null,
+                            orderId = order.id,
+                            cardNumber = order.cardNumber ?: _state.value.catalog.cardNumber,
+                            amountIrial = detail?.amountIrial ?: order.amountIrial ?: plan.priceIrial,
+                            paid = false,
+                            receiptName = null,
+                            receiptBytes = null,
+                            notice = "سفارش بستهٔ ${plan.volumeGb} گیگی ثبت شد؛ پرداخت از کیف پول انجام نشد، رسید را همین‌جا بفرستید",
+                        )
+                    }
                 }
             } catch (e: Throwable) {
                 update { it.copy(busy = false, error = e.message ?: "خرید بستهٔ مصرفی انجام نشد") }
