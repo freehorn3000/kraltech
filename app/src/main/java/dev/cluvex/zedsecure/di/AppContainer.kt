@@ -25,10 +25,6 @@ class AppContainer(context: Context) {
     val settingsRepository: SettingsRepository = SettingsRepository(context)
     val configRepository: ConfigRepository = ConfigRepository(AndroidKeyValueStore(context, "zed_configs"))
 
-    init {
-        configRepository.onAccountChanged { phone -> settingsRepository.switchAccount(phone) }
-    }
-
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     init {

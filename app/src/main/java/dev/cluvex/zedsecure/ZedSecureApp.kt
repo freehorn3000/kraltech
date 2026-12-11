@@ -3,6 +3,8 @@ package dev.cluvex.zedsecure
 import android.app.Application
 import android.content.Context
 import android.content.res.Configuration
+import android.util.Log
+import java.io.File
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
@@ -27,11 +29,30 @@ class ZedSecureApp : Application(), SingletonImageLoader.Factory {
 
     override fun onCreate() {
         super.onCreate()
+        installCrashLogger()
         dev.cluvex.zedsecure.core.PlatformHttpGuard.install()
 
         container = AppContainer(this)
 
         XrayController.warmUp(this)
+    }
+
+    /** Writes the last startup crash to Logcat and to a file, so a blind crash can be reported. */
+    private fun installCrashLogger() {
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            runCatching {
+                val text = buildString {
+                    appendLine("Version: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+                    appendLine("Device: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, API ${android.os.Build.VERSION.SDK_INT}")
+                    appendLine(Log.getStackTraceString(error))
+                }
+                Log.e("ZedSecure", text)
+                val dir = getExternalFilesDir(null) ?: filesDir
+                File(dir, "crash-last.txt").writeText(text)
+            }
+            previous?.uncaughtException(thread, error)
+        }
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader =

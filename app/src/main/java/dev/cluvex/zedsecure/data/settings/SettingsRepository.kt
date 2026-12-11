@@ -28,12 +28,8 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 
 class SettingsRepository(context: Context) {
-    private val appContext: Context = context.applicationContext
-
-    private var currentAccount: String = readCurrentAccount(appContext)
-
-    private var prefs: SharedPreferences = appContext
-        .getSharedPreferences(prefsName(currentAccount), Context.MODE_PRIVATE)
+    private val prefs: SharedPreferences = context.applicationContext
+        .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     private val _settings = MutableStateFlow(read())
     val settings: StateFlow<AppSettings> = _settings.asStateFlow()
@@ -44,28 +40,6 @@ class SettingsRepository(context: Context) {
             persist(_settings.value)
         }
     }
-
-    /** Switches the active settings profile to the given account (phone digits) or anonymous. */
-    fun switchAccount(accountPhone: String?) {
-        val normalized = accountPhone?.filter { it.isDigit() }.orEmpty()
-        if (normalized == currentAccount) return
-        currentAccount = normalized
-        prefs = appContext.getSharedPreferences(prefsName(normalized), Context.MODE_PRIVATE)
-        _settings.value = read()
-        val raw = prefs.getString("socks_password", null)
-        if (!raw.isNullOrBlank() && decryptSocks(raw) == raw) {
-            persist(_settings.value)
-        }
-    }
-
-    private fun readCurrentAccount(context: Context): String {
-        val stored = context.getSharedPreferences("zed_configs", Context.MODE_PRIVATE)
-            .getString("extra:panel.phone", null)
-        return stored?.filter { it.isDigit() }.orEmpty()
-    }
-
-    private fun prefsName(account: String): String =
-        if (account.isBlank()) PREFS_NAME else "${PREFS_NAME}_$account"
 
     private fun read(): AppSettings {
         val d = AppSettings(useZepTun = true, directDns = "localhost")
@@ -624,14 +598,8 @@ class SettingsRepository(context: Context) {
         private val RULESETS = ListSerializer(RulesetItem.serializer())
 
         fun readLanguageTag(context: Context): String? {
-            val app = context.applicationContext
-            val account = app.getSharedPreferences("zed_configs", Context.MODE_PRIVATE)
-                .getString("extra:panel.phone", null)
-                ?.filter { it.isDigit() }
-                .orEmpty()
-            val name = (if (account.isBlank()) PREFS_NAME else "${PREFS_NAME}_$account")
-                .let { app.getSharedPreferences(it, Context.MODE_PRIVATE) }
-                .getString("language", null) ?: return null
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val name = prefs.getString("language", null) ?: return null
             return runCatching { AppLanguage.valueOf(name).tag }.getOrNull()
         }
     }
