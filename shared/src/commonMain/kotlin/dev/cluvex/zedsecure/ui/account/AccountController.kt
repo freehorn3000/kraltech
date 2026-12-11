@@ -21,7 +21,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 enum class AccountStage {
-    Loading, Login, Register, Account, Order, Pending, Success, Wallet, TopUp, Orders, Notices,
+    Loading, Login, Register, Account, Order, Pending, Success, Wallet, TopUp, TopUpDone, ReceiptError, Orders, Notices,
 }
 
 data class AccountUi(
@@ -54,6 +54,11 @@ data class AccountUi(
     val topUpReceiptName: String? = null,
     val topUpReceiptBytes: ByteArray? = null,
     val topUpRef: String = "",
+    /** True while the receipt image is on its way to the panel. */
+    val uploading: Boolean = false,
+    /** Why the picked receipt file was refused; shown on its own screen. */
+    val receiptError: String? = null,
+    val receiptBack: AccountStage = AccountStage.TopUp,
     val vpnOrderId: String? = null,
     val renewable: Boolean = false,
 )
@@ -337,11 +342,21 @@ class AccountController(
     }
 
     fun pickReceipt(name: String, bytes: ByteArray) {
-        if (bytes.isEmpty()) {
-            update { it.copy(error = "تصویر انتخاب‌شده خالی است") }
+        val check = inspectReceipt(name, bytes)
+        if (check.problem != null) {
+            update {
+                it.copy(
+                    stage = AccountStage.ReceiptError,
+                    receiptError = check.problem,
+                    receiptBack = AccountStage.Pending,
+                    busy = false,
+                    uploading = false,
+                    error = null,
+                )
+            }
             return
         }
-        update { it.copy(receiptName = name, receiptBytes = bytes, error = null) }
+        update { it.copy(receiptName = check.fileName, receiptBytes = bytes, error = null) }
     }
 
     fun clearReceipt() = update { it.copy(receiptName = null, receiptBytes = null) }
@@ -365,25 +380,42 @@ class AccountController(
             update { it.copy(error = "کد پیگیری یا ۴ رقم آخر کارت را وارد کنید") }
             return
         }
-        update { it.copy(busy = true, error = null) }
+        update { it.copy(busy = true, uploading = true, error = null) }
         scope.launch {
-            try {
-                val name = current.receiptName.orEmpty()
-                val fileId = client.uploadReceipt(
+            val name = current.receiptName.orEmpty()
+            val upload = runCatching {
+                client.uploadReceipt(
                     fileName = name.ifBlank { "receipt.jpg" },
                     mime = mimeOf(name),
                     bytes = bytes,
                 )
+            }
+            val fileId = upload.getOrNull()
+            if (fileId == null) {
+                val reason = upload.exceptionOrNull()?.message ?: "ارسال تصویر انجام نشد"
+                update {
+                    it.copy(
+                        busy = false,
+                        uploading = false,
+                        stage = AccountStage.ReceiptError,
+                        receiptError = "تصویر رسید پذیرفته نشد: $reason",
+                        receiptBack = AccountStage.Pending,
+                    )
+                }
+                return@launch
+            }
+            try {
                 client.payOrderCard(current.orderId, code, fileId)
                 _state.value = _state.value.copy(
                     busy = false,
+                    uploading = false,
                     paid = true,
                     receiptName = null,
                     receiptBytes = null,
-                    notice = "رسید ثبت شد؛ بعد از تأیید مدیر اکانت ساخته می‌شود",
+                    notice = "رسید با موفقیت ثبت شد؛ منتظر تأیید کارشناسان باشید",
                 )
             } catch (e: Throwable) {
-                update { it.copy(busy = false, error = e.message ?: "ارسال رسید انجام نشد") }
+                update { it.copy(busy = false, uploading = false, error = e.message ?: "ارسال رسید انجام نشد") }
             }
         }
     }
@@ -394,6 +426,47 @@ class AccountController(
         "gif" -> "image/gif"
         "heic", "heif" -> "image/heic"
         else -> "image/jpeg"
+    }
+
+    /** A receipt that passed the format check, with a file name the panel accepts. */
+    private data class ReceiptCheck(val fileName: String, val problem: String?)
+
+    /**
+     * Checks the picked file before anything goes to the panel. The type comes from the
+     * bytes, not from the file name: the Android picker often returns a name with no
+     * extension. A file that is not a real image gets its own error screen.
+     */
+    private fun inspectReceipt(name: String, bytes: ByteArray): ReceiptCheck {
+        if (bytes.isEmpty()) return ReceiptCheck(name, "فایل انتخاب‌شده خالی است؛ یک عکس واضح از رسید بگیرید")
+        if (bytes.size > MAX_RECEIPT_BYTES) {
+            return ReceiptCheck(name, "حجم تصویر رسید بیشتر از ۸ مگابایت است؛ عکس کوچک‌تری انتخاب کنید")
+        }
+        val ext = imageExtension(bytes)
+        if (ext != null) return ReceiptCheck("receipt.$ext", null)
+
+        val guessed = name.substringAfterLast('.', "").lowercase()
+        val problem = if (guessed in ALLOWED_RECEIPT_EXT) {
+            "فایل با پسوند «$guessed» تصویر سالم نیست یا ناقص دانلود شده؛ یک عکس تازه از رسید بگیرید"
+        } else {
+            "فرمت «${guessed.ifBlank { "نامشخص" }}» مجاز نیست. فقط JPG، PNG، WEBP یا HEIC بفرستید"
+        }
+        return ReceiptCheck(name, problem)
+    }
+
+    /** Reads the image type from the first bytes; null when the file is not an image. */
+    private fun imageExtension(bytes: ByteArray): String? {
+        fun at(index: Int, vararg text: String): Boolean {
+            val raw = text.joinToString("")
+            if (bytes.size < index + raw.length) return false
+            return raw.indices.all { bytes[index + it].toInt().toChar() == raw[it] }
+        }
+        return when {
+            bytes.size >= 3 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() && bytes[2] == 0xFF.toByte() -> "jpg"
+            at(0, "\u0089PNG") -> "png"
+            at(0, "RIFF") && at(8, "WEBP") -> "webp"
+            at(4, "ftyp") && HEIC_BRANDS.any { at(8, it) } -> "heic"
+            else -> null
+        }
     }
 
     /* --------------------------------------------------------------- wallet --- */
@@ -407,7 +480,6 @@ class AccountController(
         try {
             val wallet = client.wallet()
             _state.value = _state.value.copy(
-                stage = AccountStage.Wallet,
                 busy = false,
                 wallet = wallet,
                 walletBalanceIrial = wallet.balanceIrial,
@@ -442,11 +514,26 @@ class AccountController(
     }
 
     fun pickTopUpReceipt(name: String, bytes: ByteArray) {
-        if (bytes.isEmpty()) {
-            update { it.copy(error = "تصویر انتخاب‌شده خالی است") }
+        val check = inspectReceipt(name, bytes)
+        if (check.problem != null) {
+            update {
+                it.copy(
+                    stage = AccountStage.ReceiptError,
+                    receiptError = check.problem,
+                    receiptBack = AccountStage.TopUp,
+                    busy = false,
+                    uploading = false,
+                    error = null,
+                )
+            }
             return
         }
-        update { it.copy(topUpReceiptName = name, topUpReceiptBytes = bytes, error = null) }
+        update { it.copy(topUpReceiptName = check.fileName, topUpReceiptBytes = bytes, error = null) }
+    }
+
+    /** Leaves the receipt-error screen and goes back to the form that asked for it. */
+    fun dismissReceiptError() {
+        update { it.copy(stage = it.receiptBack, receiptError = null, busy = false, uploading = false) }
     }
 
     fun clearTopUpReceipt() = update { it.copy(topUpReceiptName = null, topUpReceiptBytes = null) }
@@ -476,29 +563,47 @@ class AccountController(
             update { it.copy(error = "تصویر رسید انتقال را انتخاب کنید") }
             return
         }
-        update { it.copy(busy = true, error = null) }
+        update { it.copy(busy = true, uploading = true, error = null) }
         scope.launch {
-            try {
-                val name = current.topUpReceiptName.orEmpty()
-                val fileId = bytes?.let {
+            val name = current.topUpReceiptName.orEmpty()
+            val upload = bytes?.let { data ->
+                runCatching {
                     client.uploadReceipt(
                         fileName = name.ifBlank { "receipt.jpg" },
                         mime = mimeOf(name),
-                        bytes = it,
+                        bytes = data,
                     )
                 }
+            }
+            val fileId = upload?.getOrNull()
+            if (bytes != null && fileId == null) {
+                val reason = upload?.exceptionOrNull()?.message ?: "ارسال تصویر انجام نشد"
+                update {
+                    it.copy(
+                        busy = false,
+                        uploading = false,
+                        stage = AccountStage.ReceiptError,
+                        receiptError = "تصویر رسید پذیرفته نشد: $reason",
+                        receiptBack = AccountStage.TopUp,
+                    )
+                }
+                return@launch
+            }
+            try {
                 val topup = client.createTopup(amount, code, fileId)
                 _state.value = _state.value.copy(
                     busy = false,
-                    stage = AccountStage.Wallet,
+                    uploading = false,
+                    stage = AccountStage.TopUpDone,
                     topUpReceiptName = null,
                     topUpReceiptBytes = null,
                     topUpRef = topup.id,
-                    notice = "درخواست شارژ ثبت شد؛ تا تأیید مدیر موجودی تغییر نمی‌کند",
+                    error = null,
+                    notice = null,
                 )
                 loadWallet()
             } catch (e: Throwable) {
-                update { it.copy(busy = false, error = e.message ?: "ثبت درخواست شارژ انجام نشد") }
+                update { it.copy(busy = false, uploading = false, error = e.message ?: "ثبت درخواست شارژ انجام نشد") }
             }
         }
     }
@@ -652,5 +757,8 @@ class AccountController(
 
     private companion object {
         const val ACCOUNT_NAME = "ایلاین"
+        const val MAX_RECEIPT_BYTES = 8 * 1024 * 1024
+        val ALLOWED_RECEIPT_EXT = setOf("jpg", "jpeg", "png", "webp", "heic", "heif")
+        val HEIC_BRANDS = setOf("heic", "heix", "heim", "heis", "hevc", "mif1", "msf1")
     }
 }

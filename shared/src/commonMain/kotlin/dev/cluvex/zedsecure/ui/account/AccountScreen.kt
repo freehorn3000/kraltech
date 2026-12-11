@@ -271,6 +271,17 @@ fun AccountScreen(
                         onBack = controller::backToWallet,
                     )
 
+                    AccountStage.TopUpDone -> TopUpDoneBlock(
+                        ui = ui,
+                        onWallet = controller::backToWallet,
+                    )
+
+                    AccountStage.ReceiptError -> ReceiptErrorBlock(
+                        ui = ui,
+                        onPickAgain = controller::dismissReceiptError,
+                        onBack = controller::dismissReceiptError,
+                    )
+
                     AccountStage.Orders -> OrdersBlock(
                         ui = ui,
                         onPay = controller::payOrderFromWallet,
@@ -922,9 +933,13 @@ private fun PaymentBlock(
             keyboardType = KeyboardType.Number,
         )
 
+        if (ui.uploading) {
+            UploadProgressCard()
+        }
+
         LimeButton(
-            text = "ثبت پرداخت و ارسال  ➤",
-            enabled = !ui.busy && ui.receiptName != null,
+            text = if (ui.uploading) "در حال آپلود تصویر…" else "ثبت پرداخت و ارسال  ➤",
+            enabled = !ui.busy && ui.receiptName != null && refCode.isNotBlank(),
             onClick = { onPay(refCode) },
         )
         Text(
@@ -1605,27 +1620,35 @@ private fun TopUpBlock(
             text = "مبلغ شارژ (تومان)",
             style = TextStyle(color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
         )
+        Text(
+            text = "مبلغ‌های آماده",
+            style = TextStyle(color = TextMuted, fontSize = 11.sp),
+        )
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             listOf(100_000L, 200_000L, 500_000L, 1_000_000L).forEach { preset ->
                 AmountChip(
-                    label = fa(grouped(preset / 1000)) + "ه",
+                    label = fa(grouped(preset)),
                     selected = amount == preset.toString(),
                     modifier = Modifier.weight(1f),
                     onClick = { amount = preset.toString() },
                 )
             }
         }
+        Text(
+            text = "یا مبلغ دلخواه را بنویسید",
+            style = TextStyle(color = TextMuted, fontSize = 11.sp),
+        )
         DarkField(
-            value = amount,
-            onChange = { amount = it.filter { c -> c in '0'..'9' } },
+            value = if (amount.isBlank()) "" else fa(grouped(amount.toLong())),
+            onChange = { input -> amount = digitsOf(input).take(8) },
             placeholder = "مبلغ دلخواه به تومان",
             keyboardType = KeyboardType.Number,
         )
         Text(
-            text = "دست‌کم ۱٬۰۰۰ و حداکثر ۱۰٬۰۰۰٬۰۰۰ تومان در هر درخواست.",
+            text = "دست‌کم ۱٬۰۰۰ و حداکثر ۱۰٬۰۰۰٬۰۰۰ تومان در هر درخواست. رقم‌ها با جداکننده نمایش داده می‌شوند.",
             style = TextStyle(color = TextMuted, fontSize = 11.sp),
         )
     }
@@ -1662,15 +1685,136 @@ private fun TopUpBlock(
         keyboardType = KeyboardType.Text,
     )
 
+    if (ui.uploading) {
+        UploadProgressCard()
+    }
+
     LimeButton(
-        text = "ثبت درخواست شارژ  ➤",
-        enabled = !ui.busy,
+        text = if (ui.uploading) "در حال آپلود تصویر…" else "ثبت درخواست شارژ  ➤",
+        enabled = !ui.busy && amount.isNotBlank() && ui.topUpReceiptName != null && refCode.isNotBlank(),
         onClick = { onSubmit(amount, refCode, true) },
     )
     Text(
-        text = "موجودی شما فقط بعد از تأیید مدیر افزایش می‌یابد؛ رسید به‌تنهایی شارژ نمی‌کند.",
+        text = "تا پایان آپلود، دکمهٔ ثبت غیرفعال است. موجودی شما فقط بعد از تأیید کارشناسان افزایش می‌یابد.",
         style = TextStyle(color = TextMuted, fontSize = 11.sp),
     )
+}
+
+@Composable
+private fun UploadProgressCard() {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(CardBgSoft, RoundedCornerShape(14.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        CircularProgressIndicator(color = Lime, modifier = Modifier.size(18.dp))
+        Column(horizontalAlignment = Alignment.End) {
+            Text(
+                text = "تصویر رسید در حال آپلود است",
+                style = TextStyle(color = TextMain, fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+            )
+            Text(
+                text = "صفحه را نبندید؛ چند ثانیه طول می‌کشد",
+                style = TextStyle(color = TextMuted, fontSize = 11.sp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun TopUpDoneBlock(ui: AccountUi, onWallet: () -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(top = 30.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Box(
+            modifier = Modifier.size(96.dp).background(Good, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("✓", style = TextStyle(color = Color.White, fontSize = 46.sp, fontWeight = FontWeight.Bold))
+        }
+        Text(
+            text = "رسید با موفقیت ثبت شد",
+            style = TextStyle(color = TextMain, fontSize = 22.sp, fontWeight = FontWeight.Bold),
+            textAlign = TextAlign.Center,
+        )
+        Text(
+            text = "درخواست شارژ شما ثبت شد و در انتظار تأیید کارشناسان است.",
+            style = TextStyle(color = TextMuted, fontSize = 13.sp),
+            textAlign = TextAlign.Center,
+        )
+        DarkCard {
+            Text(
+                text = "بعد از تأیید کارشناسان، مبلغ به کیف پول شما اضافه می‌شود.",
+                style = TextStyle(color = TextMain, fontSize = 13.sp),
+            )
+            Text(
+                text = "وضعیت درخواست را در همین صفحه، بخش «درخواست‌های شارژ» می‌بینید.",
+                style = TextStyle(color = TextMuted, fontSize = 11.sp),
+            )
+            if (ui.topUpRef.isNotBlank()) {
+                InfoRow("شناسهٔ درخواست", fa(ui.topUpRef.take(8)))
+            }
+        }
+        LimeButton(text = "بازگشت به کیف پول  ⌂", enabled = true, onClick = onWallet)
+    }
+}
+
+@Composable
+private fun ReceiptErrorBlock(ui: AccountUi, onPickAgain: () -> Unit, onBack: () -> Unit) {
+    ScreenHeader(title = "خطای رسید", onBack = onBack)
+
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(top = 18.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Box(
+            modifier = Modifier.size(84.dp).background(Color(0xFF2A1526), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("!", style = TextStyle(color = Danger, fontSize = 44.sp, fontWeight = FontWeight.Bold))
+        }
+        Text(
+            text = "تصویر رسید ثبت نشد",
+            style = TextStyle(color = TextMain, fontSize = 21.sp, fontWeight = FontWeight.Bold),
+            textAlign = TextAlign.Center,
+        )
+        Text(
+            text = "مشکل از فایل رسید ارسالی است، نه از پرداخت شما.",
+            style = TextStyle(color = TextMuted, fontSize = 13.sp),
+            textAlign = TextAlign.Center,
+        )
+        MessageCard(
+            text = ui.receiptError ?: "این فایل رسید پذیرفته نشد",
+            accent = Danger,
+        )
+        DarkCard {
+            Text(
+                text = "فرمت‌های مجاز",
+                style = TextStyle(color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.Bold),
+            )
+            Text(
+                text = "JPG، PNG، WEBP و HEIC — حداکثر ۸ مگابایت",
+                style = TextStyle(color = TextMuted, fontSize = 12.sp),
+            )
+            Text(
+                text = "فایل PDF، ویدیو یا عکس ناقص پذیرفته نمی‌شود. یک عکس واضح از رسید بگیرید.",
+                style = TextStyle(color = TextMuted, fontSize = 11.sp),
+            )
+        }
+        LimeButton(text = "انتخاب تصویر دیگر", enabled = !ui.busy, onClick = onPickAgain)
+        Text(
+            text = "بازگشت",
+            style = TextStyle(color = TextMuted, fontSize = 12.sp),
+            modifier = Modifier.fillMaxWidth().clickable { onBack() }.padding(vertical = 6.dp),
+            textAlign = TextAlign.Center,
+        )
+    }
 }
 
 @Composable
@@ -1685,9 +1829,10 @@ private fun AmountChip(label: String, selected: Boolean, modifier: Modifier = Mo
     ) {
         Text(
             text = label,
+            maxLines = 1,
             style = TextStyle(
                 color = if (selected) Lime else TextMuted,
-                fontSize = 11.sp,
+                fontSize = 10.sp,
                 fontWeight = FontWeight.SemiBold,
             ),
         )
@@ -1920,6 +2065,17 @@ fun WalletTabScreen(
                 onBack = controller::backToWallet,
             )
 
+            AccountStage.TopUpDone -> TopUpDoneBlock(
+                ui = ui,
+                onWallet = controller::backToWallet,
+            )
+
+            AccountStage.ReceiptError -> ReceiptErrorBlock(
+                ui = ui,
+                onPickAgain = controller::dismissReceiptError,
+                onBack = controller::dismissReceiptError,
+            )
+
             else -> LoadingBlock()
         }
     }
@@ -1978,6 +2134,16 @@ private fun txLabel(type: String): String = when (type) {
     "gift" -> "هدیه"
     "payout" -> "برداشت"
     else -> type
+}
+
+private fun digitsOf(value: String): String = buildString {
+    value.forEach { c ->
+        when (c) {
+            in '۰'..'۹' -> append('0' + (c - '۰'))
+            in '٠'..'٩' -> append('0' + (c - '٠'))
+            in '0'..'9' -> append(c)
+        }
+    }
 }
 
 private fun fa(value: String): String = buildString {
