@@ -633,6 +633,10 @@ class PanelClient(
         )
     }
 
+    /**
+     * The list under «سفارش‌های من». Only fast-internet (`vpn`) orders are kept:
+     * the Apple ID orders belong to the panel website and are not shown in the app.
+     */
     suspend fun orders(limit: Int = 20): List<PanelOrderRow> {
         val root = call("GET", "/api/orders?limit=$limit")
         return (root["items"] as? JsonArray).orEmpty().mapNotNull { element ->
@@ -647,7 +651,7 @@ class PanelClient(
                 createdAt = item.str("created_at").orEmpty(),
                 renewable = item.bool("renewable") ?: false,
             )
-        }
+        }.filter { it.kind.lowercase() == "vpn" }
     }
 
     suspend fun notifications(): List<PanelNotice> {

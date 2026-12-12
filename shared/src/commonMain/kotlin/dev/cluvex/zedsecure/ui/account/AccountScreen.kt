@@ -2029,13 +2029,20 @@ private fun OrdersBlock(
                 style = TextStyle(color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.Bold),
             )
             Text(
-                text = "از صفحهٔ «حساب من» می‌توانید بستهٔ جدید بخرید یا اشتراک را تمدید کنید.",
+                text = "از صفحهٔ «حساب من» می‌توانید بستهٔ جدید بخرید یا اشتراک را تمدید کنید. سفارش‌های اکانت اپل در این بخش نمایش داده نمی‌شوند.",
                 style = TextStyle(color = TextMuted, fontSize = 12.sp),
             )
         }
     }
 
     ui.orders.forEach { order -> OrderCard(order = order, busy = ui.busy, onPay = onPay, onRenew = onRenew) }
+
+    Text(
+        text = "این بخش فقط اکانت‌های اینترنت پرسرعت را نشان می‌دهد. سفارش‌های اکانت اپل نمایش داده نمی‌شوند.",
+        style = TextStyle(color = TextMuted, fontSize = 11.sp),
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+        textAlign = TextAlign.Center,
+    )
 
     Text(
         text = "به‌روزرسانی",
