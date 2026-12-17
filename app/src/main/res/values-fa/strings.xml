@@ -399,6 +399,8 @@
     <string name="title_pref_auto_remove_invalid">حذف کانفیگ‌های نامعتبر پس از تست</string>
     <string name="title_pref_auto_sort_after_test">مرتب‌سازی بر اساس نتیجه پس از تست</string>
 
+    <string name="alerts_channel_name">هشدارهای حساب</string>
+    <string name="alerts_channel_desc">شارژ کیف پول، پرداخت، اتمام حجم و اعلان‌های حساب</string>
     <string name="notif_channel_name">وضعیت اتصال</string>
     <string name="notif_channel_desc">هنگام اتصال، تونل، سرعت و مدت زمان را زنده نشان می‌دهد</string>
     <string name="notif_speeds">↓ %1$s   ↑ %2$s</string>

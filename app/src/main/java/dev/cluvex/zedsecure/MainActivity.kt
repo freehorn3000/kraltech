@@ -212,6 +212,14 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         setIntent(intent)
         if (!handleDeepLink(intent)) handleIncomingZsx(intent)
         handleConnectRequest(intent)
+        handleAccountNoticeIntent(intent)
+    }
+
+    private fun handleAccountNoticeIntent(intent: Intent?) {
+        if (intent == null) return
+        if (!intent.getBooleanExtra(dev.cluvex.zedsecure.core.AlertNotifications.EXTRA_OPEN_NOTICES, false)) return
+        intent.removeExtra(dev.cluvex.zedsecure.core.AlertNotifications.EXTRA_OPEN_NOTICES)
+        dev.cluvex.zedsecure.ui.account.AccountNoticesOpen.request()
     }
 
     private fun handleDeepLink(intent: Intent?): Boolean {
@@ -280,12 +288,12 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         dev.cluvex.zedsecure.core.Ikev2CertBridgeAndroid.install(this)
         dev.cluvex.zedsecure.core.CertImportAndroid.installer = ::installCredential
         dev.cluvex.zedsecure.core.CertImportAndroid.install()
-        maybeRequestNotificationPermission()
 
         if (savedInstanceState == null) {
             if (!handleDeepLink(intent)) handleIncomingZsx(intent)
         }
         handleConnectRequest(intent)
+        handleAccountNoticeIntent(intent)
         val repo = (application as ZedSecureApp).container.settingsRepository
         enableEdgeToEdge()
         setContent {
@@ -473,7 +481,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         }
     }
 
-    private fun maybeRequestNotificationPermission() {
+    /** Called after sign-in by the account alerts host, not at app launch. */
+    fun requestNotificationPermission() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
                 != android.content.pm.PackageManager.PERMISSION_GRANTED

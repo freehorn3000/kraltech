@@ -15,6 +15,9 @@ class BootReceiver : BroadcastReceiver() {
         val container = (context.applicationContext as ZedSecureApp).container
         val settings = container.settingsRepository.settings.value
         SubscriptionUpdateScheduler.sync(context, settings, container.configRepository.subscriptions.value)
+        runCatching {
+            PanelAlertScheduler.sync(context, !container.configRepository.getExtra("panel.cookie").isNullOrBlank())
+        }
 
         if (!settings.autoConnectOnBoot) return
         val active = container.configRepository.activeProfile() ?: return

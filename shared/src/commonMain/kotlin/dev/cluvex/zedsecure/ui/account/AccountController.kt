@@ -85,12 +85,20 @@ class AccountController(
         _state.value = block(_state.value)
     }
 
-    fun refresh() {
+    /**
+     * Reloads the account from the panel. With [silent] the current screen stays
+     * visible, so the automatic refresh does not flash the loading spinner.
+     */
+    fun refresh(silent: Boolean = false) {
         if (!session.signedIn) {
             _state.value = AccountUi(stage = AccountStage.Login, phone = session.phone.orEmpty())
             return
         }
-        update { it.copy(stage = AccountStage.Loading, busy = true, error = null) }
+        if (silent) {
+            update { it.copy(error = null) }
+        } else {
+            update { it.copy(stage = AccountStage.Loading, busy = true, error = null) }
+        }
         scope.launch {
             try {
                 val me = client.me() ?: run {

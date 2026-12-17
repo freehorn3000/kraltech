@@ -184,6 +184,12 @@ fun MainScaffold(
 
     NudgeHost(settings = settings, onUpdateSettings = onUpdateSettings)
 
+    dev.cluvex.zedsecure.ui.account.AccountAlertsHost(
+        repository = configRepository,
+        baseUrl = dev.cluvex.zedsecure.platform.AppInfo.accountUrl,
+        onOpenNotices = { current = TopDestination.Account },
+    )
+
     BackHandler(enabled = current != TopDestination.Home) { current = TopDestination.Home }
 
     BackHandler(enabled = glass && glassSearch.active) { glassSearch.close() }

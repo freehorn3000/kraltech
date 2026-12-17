@@ -33,6 +33,12 @@ class ZedSecureApp : Application(), SingletonImageLoader.Factory {
         dev.cluvex.zedsecure.core.PlatformHttpGuard.install()
 
         container = AppContainer(this)
+        runCatching {
+            dev.cluvex.zedsecure.core.PanelAlertScheduler.sync(
+                this,
+                !container.configRepository.getExtra("panel.cookie").isNullOrBlank(),
+            )
+        }
 
         XrayController.warmUp(this)
     }

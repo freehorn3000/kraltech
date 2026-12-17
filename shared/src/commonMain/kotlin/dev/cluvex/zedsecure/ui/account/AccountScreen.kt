@@ -136,13 +136,21 @@ fun AccountScreen(
         }
     }
 
-    // صفحهٔ اکانت هر ۶۰ ثانیه خودکار به‌روزرسانی می‌شود.
+    // صفحهٔ اکانت هر ۶۰ ثانیه خودکار و بی‌صدا به‌روزرسانی می‌شود.
     LaunchedEffect(controller, ui.stage) {
         if (ui.stage == AccountStage.Account) {
             while (true) {
                 kotlinx.coroutines.delay(60_000)
-                controller.refresh()
+                controller.refresh(silent = true)
             }
+        }
+    }
+
+    // A tap on an account notification opens the notices screen.
+    val noticesTick by AccountNoticesOpen.requests.collectAsState()
+    LaunchedEffect(noticesTick, ui.stage) {
+        if (ui.stage == AccountStage.Account && AccountNoticesOpen.consume()) {
+            controller.openNotifications()
         }
     }
 
@@ -177,6 +185,24 @@ fun AccountScreen(
             ) {
                 ui.error?.let { MessageCard(text = it, accent = Danger) }
                 ui.notice?.let { MessageCard(text = it, accent = Lime) }
+
+                if (ui.stage == AccountStage.Account && platform.supportsAccountAlerts && !platform.hasAlertPermission()) {
+                    DarkCard {
+                        Text(
+                            text = "اعلان‌ها خاموش است",
+                            style = TextStyle(color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.Bold),
+                        )
+                        Text(
+                            text = "برای دیدن هشدار شارژ کیف پول، تأیید پرداخت و اتمام حجم وقتی برنامه بسته است، اعلان‌ها را روشن کنید.",
+                            style = TextStyle(color = TextMuted, fontSize = 12.sp),
+                        )
+                        LimeButton(
+                            text = "باز کردن تنظیمات اعلان‌ها",
+                            enabled = true,
+                            onClick = { platform.openAlertSettings() },
+                        )
+                    }
+                }
 
                 when (ui.stage) {
                     AccountStage.Loading -> LoadingBlock()

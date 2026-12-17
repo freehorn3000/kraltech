@@ -485,6 +485,46 @@ class AndroidPlatform(
         if (!opened) openUri(PlayStore.WEB_URL)
     }
 
+    override val supportsAccountAlerts: Boolean get() = true
+
+    override fun hasAlertPermission(): Boolean {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) return true
+        return context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+
+    override fun requestAlertPermission() {
+        val activity = context as? dev.cluvex.zedsecure.MainActivity ?: return
+        activity.requestNotificationPermission()
+    }
+
+    override fun openAlertSettings() {
+        val candidates = listOf(
+            Intent(AndroidSettings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                putExtra(AndroidSettings.EXTRA_APP_PACKAGE, context.packageName)
+            },
+            Intent(
+                AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", context.packageName, null),
+            ),
+            Intent(AndroidSettings.ACTION_SETTINGS),
+        )
+        for (intent in candidates) {
+            val ok = runCatching {
+                context.startActivity(intent.apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
+            }.isSuccess
+            if (ok) return
+        }
+    }
+
+    override fun notifyAccountAlert(id: String, title: String, body: String) {
+        dev.cluvex.zedsecure.core.AlertNotifications.post(context.applicationContext, id, title, body)
+    }
+
+    override fun syncBackgroundAlerts(enabled: Boolean) {
+        dev.cluvex.zedsecure.core.PanelAlertScheduler.sync(context.applicationContext, enabled)
+    }
+
     private fun Bitmap.toPng(): ByteArray = ByteArrayOutputStream().use {
         compress(Bitmap.CompressFormat.PNG, 100, it); it.toByteArray()
     }

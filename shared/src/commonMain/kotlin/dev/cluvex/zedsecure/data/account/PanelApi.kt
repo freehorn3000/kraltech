@@ -38,14 +38,40 @@ class PanelSession(
 
     val signedIn: Boolean get() = !cookie.isNullOrBlank()
 
+    /** Panel notice ids that were already shown as a pop-up or a notification. */
+    var seenNoticeIds: Set<String>
+        get() = get(KEY_SEEN_NOTICES)
+            ?.split(',')
+            ?.filter { it.isNotBlank() }
+            ?.toSet()
+            .orEmpty()
+        set(value) {
+            put(KEY_SEEN_NOTICES, value.toList().takeLast(MAX_SEEN_NOTICES).joinToString(",").ifEmpty { null })
+        }
+
+    fun markNoticeSeen(id: String) {
+        if (id.isBlank() || id in seenNoticeIds) return
+        seenNoticeIds = seenNoticeIds + id
+    }
+
+    /** The last volume warning (for example `low:30`), so each warning is shown once. */
+    var volumeAlertKey: String?
+        get() = get(KEY_VOLUME_ALERT)?.takeIf { it.isNotBlank() }
+        set(value) = put(KEY_VOLUME_ALERT, value)
+
     fun clear() {
         put(KEY_COOKIE, null)
         put(KEY_PHONE, null)
+        put(KEY_SEEN_NOTICES, null)
+        put(KEY_VOLUME_ALERT, null)
     }
 
     private companion object {
         const val KEY_COOKIE = "panel.cookie"
         const val KEY_PHONE = "panel.phone"
+        const val KEY_SEEN_NOTICES = "panel.seenNotices"
+        const val KEY_VOLUME_ALERT = "panel.volumeAlert"
+        const val MAX_SEEN_NOTICES = 200
     }
 }
 

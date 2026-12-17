@@ -138,6 +138,20 @@ interface Platform {
             else GitHubReleases.PROJECT_URL,
         )
     }
+
+    /** True when the platform can post account alerts as system notifications. */
+    val supportsAccountAlerts: Boolean get() = false
+
+    fun hasAlertPermission(): Boolean = true
+
+    fun requestAlertPermission() {}
+
+    fun openAlertSettings() {}
+
+    fun notifyAccountAlert(id: String, title: String, body: String) {}
+
+    /** Starts or stops the periodic background check for account alerts. */
+    fun syncBackgroundAlerts(enabled: Boolean) {}
 }
 
 enum class AutomaticRendering { Gpu, SoftwareWindows, SoftwareNvidiaWayland }

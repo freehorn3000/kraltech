@@ -204,6 +204,8 @@
     <string name="hold_to_connect">Hold to connect</string>
     <string name="hold_to_disconnect">Hold to disconnect</string>
     <string name="transport_unsupported">This transport (%1$s) was removed from the Xray core and can\'t be used</string>
+    <string name="alerts_channel_name">Account alerts</string>
+    <string name="alerts_channel_desc">Wallet top-up, payment, volume and account notices</string>
     <string name="notif_channel_name">Connection status</string>
     <string name="notif_channel_desc">Shows the live tunnel, speeds and duration while connected</string>
     <string name="notif_speeds">↓ %1$s   ↑ %2$s</string>
