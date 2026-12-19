@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.sp
 import dev.cluvex.zedsecure.data.account.PanelClient
 import dev.cluvex.zedsecure.data.account.PanelOrderRow
 import dev.cluvex.zedsecure.data.account.PanelSession
+import dev.cluvex.zedsecure.data.account.absolutePanelUrl
 import dev.cluvex.zedsecure.data.config.ConfigRepository
 import dev.cluvex.zedsecure.platform.AppInfo
 import dev.cluvex.zedsecure.shared.resources.Res
@@ -1850,9 +1851,9 @@ private fun MessageCard(text: String, accent: Color) {
 }
 
 @Composable
-private fun DarkCard(content: @Composable ColumnScope.() -> Unit) {
+private fun DarkCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .background(CardBg, RoundedCornerShape(20.dp))
             .border(1.dp, Color(0xFF2A2043), RoundedCornerShape(20.dp))
@@ -2389,6 +2390,7 @@ private fun NoticesLink(unread: Int, onClick: () -> Unit) {
 
 @Composable
 private fun NoticesBlock(ui: AccountUi, onRefresh: () -> Unit, onBack: () -> Unit) {
+    val platform = LocalPlatform.current
     ScreenHeader(title = "اعلان‌ها", onBack = onBack)
 
     if (ui.busy) LoadingBlock()
@@ -2407,13 +2409,22 @@ private fun NoticesBlock(ui: AccountUi, onRefresh: () -> Unit, onBack: () -> Uni
     }
 
     ui.notices.forEach { notice ->
-        DarkCard {
+        val target = absolutePanelUrl(AppInfo.accountUrl, notice.link)
+        DarkCard(
+            modifier = if (target != null) Modifier.clickable { platform.openUri(target) } else Modifier,
+        ) {
             Text(
                 text = notice.title,
                 style = TextStyle(color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.Bold),
             )
             notice.body.takeIf { it.isNotBlank() }?.let {
                 Text(text = it, style = TextStyle(color = TextMuted, fontSize = 12.sp))
+            }
+            if (target != null) {
+                Text(
+                    text = "مشاهده  ←",
+                    style = TextStyle(color = Lime, fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                )
             }
             Text(
                 text = fa(notice.createdAt.take(10)),

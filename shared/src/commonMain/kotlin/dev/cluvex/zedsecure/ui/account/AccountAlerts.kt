@@ -20,6 +20,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.cluvex.zedsecure.core.VpnManager
 import dev.cluvex.zedsecure.data.account.PanelClient
 import dev.cluvex.zedsecure.data.account.PanelSession
+import dev.cluvex.zedsecure.data.account.absolutePanelUrl
 import dev.cluvex.zedsecure.data.config.ConfigRepository
 import dev.cluvex.zedsecure.domain.model.ConnectionState
 import dev.cluvex.zedsecure.ui.platform.LocalPlatform
@@ -32,6 +33,7 @@ data class AccountAlert(
     val id: String,
     val title: String,
     val body: String,
+    val link: String = "",
 )
 
 /**
@@ -73,6 +75,7 @@ object AccountAlertReader {
                     id = "notice:${notice.id}",
                     title = notice.title.ifBlank { "اعلان تازه" },
                     body = notice.body,
+                    link = notice.link,
                 )
             }
 
@@ -173,6 +176,16 @@ fun AccountAlertsHost(
                 queue = emptyList()
                 AccountNoticesOpen.request()
             },
+            onOpenLink = { link ->
+                val target = absolutePanelUrl(baseUrl, link)
+                if (target != null) {
+                    queue = queue.drop(1)
+                    platform.openUri(target)
+                } else {
+                    queue = emptyList()
+                    AccountNoticesOpen.request()
+                }
+            },
         )
     }
 }
@@ -182,6 +195,7 @@ private fun AccountAlertDialog(
     alert: AccountAlert,
     onDismiss: () -> Unit,
     onOpenNotices: () -> Unit,
+    onOpenLink: (String) -> Unit,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -200,8 +214,14 @@ private fun AccountAlertDialog(
             )
         },
         confirmButton = {
-            TextButton(onClick = onOpenNotices) {
-                Text(text = "مشاهده در اعلان‌ها", color = Color(0xFFC9F53D), fontWeight = FontWeight.Bold)
+            if (alert.link.isNotBlank()) {
+                TextButton(onClick = { onOpenLink(alert.link) }) {
+                    Text(text = "مشاهده", color = Color(0xFFC9F53D), fontWeight = FontWeight.Bold)
+                }
+            } else {
+                TextButton(onClick = onOpenNotices) {
+                    Text(text = "مشاهده در اعلان‌ها", color = Color(0xFFC9F53D), fontWeight = FontWeight.Bold)
+                }
             }
         },
         dismissButton = {

@@ -181,9 +181,29 @@ data class PanelNotice(
     val id: String,
     val title: String,
     val body: String,
+    val link: String,
     val read: Boolean,
     val createdAt: String,
 )
+
+/**
+ * Turns a panel notice link into a full address the phone browser can open.
+ * Accepts site pages ("#/products" or "/wallet") and full http(s) links; anything
+ * else (javascript:, intent:, other schemes) is rejected and returns null.
+ */
+fun absolutePanelUrl(baseUrl: String, link: String): String? {
+    val raw = link.trim()
+    if (raw.isEmpty()) return null
+    val base = baseUrl.trim().trimEnd('/')
+    return when {
+        raw.startsWith("https://", ignoreCase = true) || raw.startsWith("http://", ignoreCase = true) ->
+            raw.takeIf { it.none(Char::isWhitespace) }
+        base.isEmpty() -> null
+        raw.startsWith("#/") -> base + "/" + raw
+        raw.startsWith("/") && !raw.startsWith("//") -> base + "/" + raw.trimStart('/')
+        else -> null
+    }
+}
 
 class PanelClient(
     private val baseUrl: String,
@@ -700,6 +720,7 @@ class PanelClient(
                 id = item.str("id").orEmpty(),
                 title = item.str("title").orEmpty(),
                 body = item.str("body").orEmpty(),
+                link = item.str("link").orEmpty(),
                 read = item.str("read_at") != null,
                 createdAt = item.str("created_at").orEmpty(),
             )
