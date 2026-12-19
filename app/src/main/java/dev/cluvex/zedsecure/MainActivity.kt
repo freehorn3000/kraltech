@@ -83,6 +83,26 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     private val notificationPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
+    private var smsPermissionPending: ((Boolean) -> Unit)? = null
+    private val smsPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            val pending = smsPermissionPending
+            smsPermissionPending = null
+            pending?.invoke(granted)
+        }
+
+    /** Asks for the SMS permission used by the quick login with a code. */
+    fun requestSmsPermission(onResult: (Boolean) -> Unit) {
+        if (checkSelfPermission(android.Manifest.permission.RECEIVE_SMS)
+            == android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            onResult(true)
+            return
+        }
+        smsPermissionPending = onResult
+        smsPermissionLauncher.launch(android.Manifest.permission.RECEIVE_SMS)
+    }
+
     private val openZsxLauncher =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri == null) return@registerForActivityResult

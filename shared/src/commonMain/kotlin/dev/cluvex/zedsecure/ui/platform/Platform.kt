@@ -152,6 +152,17 @@ interface Platform {
 
     /** Starts or stops the periodic background check for account alerts. */
     fun syncBackgroundAlerts(enabled: Boolean) {}
+
+    /** True when the platform can read the login code from an incoming SMS. */
+    val supportsSmsCode: Boolean get() = false
+
+    fun hasSmsCodePermission(): Boolean = false
+
+    /** Asks for the SMS permission; [onResult] gets true when the app may read messages. */
+    fun requestSmsCodePermission(onResult: (Boolean) -> Unit) { onResult(false) }
+
+    /** Waits for an SMS with a six-digit login code; null when nothing arrives in time. */
+    suspend fun awaitSmsCode(timeoutMs: Long = 90_000L): String? = null
 }
 
 enum class AutomaticRendering { Gpu, SoftwareWindows, SoftwareNvidiaWayland }

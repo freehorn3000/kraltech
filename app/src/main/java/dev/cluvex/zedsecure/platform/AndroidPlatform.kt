@@ -22,6 +22,7 @@ import dev.cluvex.zedsecure.ui.platform.FilePick
 import dev.cluvex.zedsecure.ui.platform.InstalledApp
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
 import dev.cluvex.zedsecure.ui.platform.Platform
 import java.io.ByteArrayOutputStream
 
@@ -525,11 +526,90 @@ class AndroidPlatform(
         dev.cluvex.zedsecure.core.PanelAlertScheduler.sync(context.applicationContext, enabled)
     }
 
+    override val supportsSmsCode: Boolean get() = true
+
+    override fun hasSmsCodePermission(): Boolean =
+        context.checkSelfPermission(android.Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED
+
+    override fun requestSmsCodePermission(onResult: (Boolean) -> Unit) {
+        val activity = context as? dev.cluvex.zedsecure.MainActivity
+        if (activity == null) {
+            onResult(hasSmsCodePermission())
+            return
+        }
+        activity.requestSmsPermission(onResult)
+    }
+
+    /**
+     * Listens for one incoming SMS with a login code. Only messages that look like
+     * a login code (a six-digit number with a login word) are read; the rest are
+     * ignored and nothing is stored.
+     */
+    override suspend fun awaitSmsCode(timeoutMs: Long): String? {
+        val app = context.applicationContext
+        return kotlinx.coroutines.withTimeoutOrNull(timeoutMs) {
+            kotlinx.coroutines.suspendCancellableCoroutine<String?> { cont ->
+                val done = java.util.concurrent.atomic.AtomicBoolean(false)
+                lateinit var receiver: android.content.BroadcastReceiver
+                fun finish(code: String?) {
+                    if (!done.compareAndSet(false, true)) return
+                    runCatching { app.unregisterReceiver(receiver) }
+                    if (cont.isActive) cont.resume(code)
+                }
+                receiver = object : android.content.BroadcastReceiver() {
+                    override fun onReceive(c: Context, intent: Intent) {
+                        val code = loginCodeFrom(intent) ?: return
+                        finish(code)
+                    }
+                }
+                val filter = android.content.IntentFilter(android.provider.Telephony.Sms.Intents.SMS_RECEIVED_ACTION)
+                val registered = runCatching {
+                    androidx.core.content.ContextCompat.registerReceiver(
+                        app,
+                        receiver,
+                        filter,
+                        androidx.core.content.ContextCompat.RECEIVER_EXPORTED,
+                    )
+                }.isSuccess
+                if (!registered) {
+                    finish(null)
+                    return@suspendCancellableCoroutine
+                }
+                cont.invokeOnCancellation { finish(null) }
+            }
+        }
+    }
+
+    private fun loginCodeFrom(intent: Intent): String? {
+        return try {
+            val parts = android.provider.Telephony.Sms.Intents.getMessagesFromIntent(intent) ?: return null
+            val body = parts.joinToString("") { it?.messageBody.orEmpty() }
+            if (body.isBlank()) return null
+            val ascii = buildString {
+                for (ch in body) {
+                    append(
+                        when (ch) {
+                            in '۰'..'۹' -> ('0' + (ch - '۰'))
+                            in '٠'..'٩' -> ('0' + (ch - '٠'))
+                            else -> ch
+                        },
+                    )
+                }
+            }
+            val lower = ascii.lowercase()
+            if (SMS_CODE_HINTS.none { lower.contains(it) }) return null
+            Regex("(?<!\\d)\\d{6}(?!\\d)").find(ascii)?.value
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
     private fun Bitmap.toPng(): ByteArray = ByteArrayOutputStream().use {
         compress(Bitmap.CompressFormat.PNG, 100, it); it.toByteArray()
     }
 
     private companion object {
         const val ICON_PX = 128
+        val SMS_CODE_HINTS = listOf("کد", "code", "تایید", "تأیید", "ورود", "zedsecure", "kral", "ایلاین", "iline")
     }
 }

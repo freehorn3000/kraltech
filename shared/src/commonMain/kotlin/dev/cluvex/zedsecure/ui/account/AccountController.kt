@@ -14,6 +14,7 @@ import dev.cluvex.zedsecure.ui.platform.Platform
 import dev.cluvex.zedsecure.domain.config.AutoSelectIds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -51,6 +52,8 @@ data class AccountUi(
     val invitePhone: String = "",
     val otpSent: Boolean = false,
     val otpMasked: String = "",
+    /** True while the app listens to the SMS that carries the login code. */
+    val smsWaiting: Boolean = false,
     val topUpReceiptName: String? = null,
     val topUpReceiptBytes: ByteArray? = null,
     val topUpRef: String = "",
@@ -81,6 +84,9 @@ class AccountController(
     private val _state = MutableStateFlow(AccountUi())
     val state: StateFlow<AccountUi> = _state.asStateFlow()
 
+    /** The running wait for an SMS login code, cancelled on logout or manual verify. */
+    private var smsWaitJob: Job? = null
+
     private fun update(block: (AccountUi) -> AccountUi) {
         _state.value = block(_state.value)
     }
@@ -89,7 +95,7 @@ class AccountController(
      * Reloads the account from the panel. With [silent] the current screen stays
      * visible, so the automatic refresh does not flash the loading spinner.
      */
-    fun refresh(silent: Boolean = false) {
+    fun refresh(silent: Boolean = false, greet: Boolean = false) {
         if (!session.signedIn) {
             _state.value = AccountUi(stage = AccountStage.Login, phone = session.phone.orEmpty())
             return
@@ -113,6 +119,16 @@ class AccountController(
                 val imported = subscription?.takeIf { it.has && it.link.isNotBlank() }?.let { sub ->
                     runCatching { importLink(sub.link) }.getOrNull()
                 }
+                val greeting = if (greet) {
+                    when {
+                        account == null || !account.hasAccount ->
+                            "اکانت فعال ندارید؛ برای خرید اکانت از بخش «بستهٔ مصرفی» استفاده کنید"
+                        account.ended -> "اکانت شما تمام شده است؛ با کیف پول شارژ کنید تا دوباره فعال شود"
+                        else -> "اکانت فعال است؛ لینک اتصال خودکار آماده شد"
+                    }
+                } else {
+                    _state.value.notice
+                }
                 _state.value = AccountUi(
                     stage = AccountStage.Account,
                     phone = session.phone.orEmpty(),
@@ -126,7 +142,7 @@ class AccountController(
                     notices = notices,
                     // A message set right before a refresh (for example the result of a
                     // volume purchase) must survive the reload.
-                    notice = _state.value.notice,
+                    notice = greeting,
                 )
             } catch (e: PanelException) {
                 if (e.code == 401) {
@@ -192,6 +208,84 @@ class AccountController(
         }
     }
 
+    /**
+     * Quick login with SMS: the app asks the panel for a code, reads the SMS that
+     * carries it, verifies it and opens the account. When the phone has no active
+     * account, the account screen says so after sign-in.
+     */
+    fun startSmsLogin(phone: String) {
+        val digits = phone.filter { it in '0'..'9' }
+        if (digits.length < 10) {
+            update { it.copy(error = "شماره باید با ۰۹ شروع شود و ۱۱ رقم باشد") }
+            return
+        }
+        if (!platform.supportsSmsCode) {
+            requestOtp(digits)
+            return
+        }
+        if (!platform.hasSmsCodePermission()) {
+            platform.requestSmsCodePermission { granted ->
+                if (granted) {
+                    launchSmsLogin(digits)
+                } else {
+                    update {
+                        it.copy(
+                            error = "برای ورود خودکار، اجازهٔ خواندن پیامک لازم است؛ می‌توانید کد را دستی وارد کنید",
+                        )
+                    }
+                }
+            }
+            return
+        }
+        launchSmsLogin(digits)
+    }
+
+    private fun launchSmsLogin(digits: String) {
+        smsWaitJob?.cancel()
+        smsWaitJob = scope.launch { beginSmsLogin(digits) }
+    }
+
+    private suspend fun beginSmsLogin(digits: String) {
+        update {
+            it.copy(
+                busy = true,
+                error = null,
+                notice = null,
+                phone = digits,
+                otpSent = false,
+                otpMasked = "",
+                smsWaiting = false,
+            )
+        }
+        val masked = try {
+            client.requestOtp(digits)
+        } catch (e: Throwable) {
+            update { it.copy(busy = false, error = e.message ?: "ارسال کد انجام نشد") }
+            return
+        }
+        update {
+            it.copy(
+                busy = false,
+                otpSent = true,
+                otpMasked = masked.ifBlank { digits },
+                smsWaiting = true,
+                notice = "کد به شمارهٔ شما پیامک شد؛ به‌طور خودکار وارد می‌شویم",
+            )
+        }
+        val code = platform.awaitSmsCode(90_000L)
+        if (code == null) {
+            update {
+                it.copy(
+                    smsWaiting = false,
+                    notice = "پیامک کد نرسید یا دیر شد؛ کد را دستی وارد کنید یا دوباره تلاش کنید",
+                )
+            }
+            return
+        }
+        update { it.copy(smsWaiting = false, busy = true) }
+        confirmOtp(digits, code)
+    }
+
     fun verifyOtp(code: String) {
         val digits = code.filter { it in '0'..'9' }
         if (digits.length != 6) {
@@ -199,23 +293,31 @@ class AccountController(
             return
         }
         val phone = _state.value.phone
-        update { it.copy(busy = true, error = null) }
-        scope.launch {
-            try {
-                client.verifyOtp(phone, digits)
-                _state.value = AccountUi(
-                    stage = AccountStage.Loading,
-                    phone = phone,
-                    notice = "خوش آمدید",
-                )
-                refresh()
-            } catch (e: Throwable) {
-                update { it.copy(busy = false, stage = AccountStage.Login, error = e.message ?: "تأیید کد انجام نشد") }
-            }
+        smsWaitJob?.cancel()
+        smsWaitJob = null
+        update { it.copy(busy = true, error = null, smsWaiting = false) }
+        scope.launch { confirmOtp(phone, digits) }
+    }
+
+    private suspend fun confirmOtp(phone: String, code: String) {
+        try {
+            client.verifyOtp(phone, code)
+            _state.value = AccountUi(
+                stage = AccountStage.Loading,
+                phone = phone,
+                notice = "خوش آمدید",
+            )
+            refresh(greet = true)
+        } catch (e: Throwable) {
+            update { it.copy(busy = false, stage = AccountStage.Login, error = e.message ?: "تأیید کد انجام نشد") }
         }
     }
 
-    fun cancelOtp() = update { it.copy(otpSent = false, otpMasked = "", error = null, notice = null) }
+    fun cancelOtp() {
+        smsWaitJob?.cancel()
+        smsWaitJob = null
+        update { it.copy(otpSent = false, otpMasked = "", smsWaiting = false, error = null, notice = null) }
+    }
 
     /* ------------------------------------------------------------- register -- */
 
@@ -851,6 +953,8 @@ class AccountController(
 
     fun logout() {
         val current = _state.value.phone
+        smsWaitJob?.cancel()
+        smsWaitJob = null
         // Remove the VPN links the account imported into the app so the next
         // user (or a re-login) does not inherit them.
         repository.subscriptions.value

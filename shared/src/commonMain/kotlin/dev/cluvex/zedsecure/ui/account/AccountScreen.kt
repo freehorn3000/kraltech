@@ -208,16 +208,19 @@ fun AccountScreen(
                     AccountStage.Loading -> LoadingBlock()
 
                     AccountStage.Login -> LoginBlock(
-                        phone = ui.phone,
+                        phone = ui.phone.ifBlank { repository.getExtra("account.savedPhone").orEmpty() },
                         busy = ui.busy,
                         otpSent = ui.otpSent,
                         otpMasked = ui.otpMasked,
+                        smsWaiting = ui.smsWaiting,
+                        smsSupported = platform.supportsSmsCode,
                         savedPhone = repository.getExtra("account.savedPhone").orEmpty(),
                         savedPassword = platform.decryptSecret(repository.getExtra("account.savedPassword").orEmpty()),
                         biometricAvailable = platform.supportsBiometric,
                         onLogin = controller::login,
                         onRequestOtp = controller::requestOtp,
                         onVerifyOtp = controller::verifyOtp,
+                        onQuickLogin = controller::startSmsLogin,
                         onCancelOtp = controller::cancelOtp,
                         onForgotPassword = { platform.openUri("https://id.kraltech.ir/#/forgot") },
                         onRegister = { controller.openRegister(PendingInvite.token) },
@@ -357,12 +360,15 @@ private fun LoginBlock(
     busy: Boolean,
     otpSent: Boolean,
     otpMasked: String,
+    smsWaiting: Boolean = false,
+    smsSupported: Boolean = false,
     savedPhone: String = "",
     savedPassword: String = "",
     biometricAvailable: Boolean = false,
     onLogin: (String, String) -> Unit,
     onRequestOtp: (String) -> Unit,
     onVerifyOtp: (String) -> Unit,
+    onQuickLogin: (String) -> Unit = {},
     onCancelOtp: () -> Unit,
     onForgotPassword: () -> Unit,
     onRegister: () -> Unit,
@@ -404,6 +410,12 @@ private fun LoginBlock(
                 password = true,
             )
             LimeButton(text = "ورود  ←", enabled = !busy) { onLogin(phoneText, password) }
+            if (smsSupported) {
+                LimeButton(text = "ورود خودکار با پیامک", enabled = !busy) {
+                    useOtp = true
+                    onQuickLogin(phoneText)
+                }
+            }
         } else {
             DarkField(
                 value = phoneText,
@@ -413,11 +425,20 @@ private fun LoginBlock(
             )
             if (!otpSent) {
                 LimeButton(text = "ارسال کد پیامکی", enabled = !busy) { onRequestOtp(phoneText) }
+                if (smsSupported) {
+                    LimeButton(text = "ورود خودکار با پیامک", enabled = !busy) { onQuickLogin(phoneText) }
+                }
             } else {
                 Text(
                     text = "کد برای ${otpMasked.ifBlank { phoneText }} ارسال شد",
                     style = TextStyle(color = TextMuted, fontSize = 12.sp),
                 )
+                if (smsWaiting) {
+                    Text(
+                        text = "در انتظار پیامک… کد به‌طور خودکار وارد می‌شود",
+                        style = TextStyle(color = Lime, fontSize = 12.sp),
+                    )
+                }
                 DarkField(
                     value = code,
                     onChange = { input -> code = input.filter { it in '0'..'9' }.take(6) },
@@ -473,6 +494,13 @@ private fun LoginBlock(
             modifier = Modifier.clickable { onRegister() },
         )
 
+        if (smsSupported) {
+            Text(
+                text = "در ورود خودکار، برنامه فقط پیامک کد ورود را می‌خواند و چیزی ذخیره نمی‌کند.",
+                style = TextStyle(color = TextMuted, fontSize = 10.sp),
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+            )
+        }
         Text(
             text = "پس از ورود، رمز روی گوشی ذخیره می‌شود تا با اثر انگشت/چهره هم بتوانید وارد شوید.",
             style = TextStyle(color = TextMuted, fontSize = 10.sp),
