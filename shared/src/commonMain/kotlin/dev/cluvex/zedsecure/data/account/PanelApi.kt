@@ -556,8 +556,19 @@ class PanelClient(
         return root.str("phone", "maskedPhone", "masked").orEmpty()
     }
 
+    /** Asks the panel to send a password reset link to the phone. */
+    suspend fun forgotPassword(phone: String) {
+        warmUp()
+        val digits = phone.filter { it in '0'..'9' }
+        call(
+            method = "POST",
+            path = "/api/auth/password/forgot",
+            body = buildJsonObject { put("phone", digits) }.toString(),
+        )
+    }
+
     /** Verifies the code and opens the session (creates the account if it is new). */
-    suspend fun verifyOtp(phone: String, code: String): PanelUser {
+    suspend fun verifyOtp(phone: String, code: String, name: String? = null): PanelUser {
         warmUp()
         val digits = phone.filter { it in '0'..'9' }
         call(
@@ -566,6 +577,7 @@ class PanelClient(
             body = buildJsonObject {
                 put("phone", digits)
                 put("code", code.filter { it in '0'..'9' })
+                if (!name.isNullOrBlank()) put("name", name.trim())
             }.toString(),
         )
         val user = me() ?: throw PanelException("حساب ساخته شد ولی ورود انجام نشد؛ دوباره وارد شوید")

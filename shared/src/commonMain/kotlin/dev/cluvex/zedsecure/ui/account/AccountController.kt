@@ -22,7 +22,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 enum class AccountStage {
-    Loading, Login, Register, Account, Order, Usage, Pending, Success, Wallet, TopUp, TopUpDone, ReceiptError, Orders, Notices,
+    Loading, Login, Register, Forgot, Account, Order, Usage, Pending, Success, Wallet, TopUp, TopUpDone, ReceiptError, Orders, Notices,
 }
 
 data class AccountUi(
@@ -302,6 +302,7 @@ class AccountController(
     private suspend fun confirmOtp(phone: String, code: String) {
         try {
             client.verifyOtp(phone, code)
+            rememberPhone(phone)
             _state.value = AccountUi(
                 stage = AccountStage.Loading,
                 phone = phone,
@@ -321,89 +322,183 @@ class AccountController(
 
     /* ------------------------------------------------------------- register -- */
 
-    fun openRegister(token: String? = null) {
-        val invite = token?.takeIf { it.isNotBlank() } ?: _state.value.inviteToken
-        if (invite.isNullOrBlank()) {
-            update {
-                it.copy(
-                    stage = AccountStage.Login,
-                    error = "برای ثبت‌نام به لینک دعوت نیاز دارید؛ آن را از پشتیبانی بگیرید",
-                )
-            }
-            return
-        }
+    /** Opens the in-app sign-up form. No invitation link is needed. */
+    fun openRegister() {
+        smsWaitJob?.cancel()
+        smsWaitJob = null
         update {
             it.copy(
                 stage = AccountStage.Register,
+                busy = false,
+                error = null,
+                notice = null,
+                phone = session.phone.orEmpty(),
+                name = "",
+                otpSent = false,
+                otpMasked = "",
+                smsWaiting = false,
+            )
+        }
+    }
+
+    fun closeRegister() {
+        smsWaitJob?.cancel()
+        smsWaitJob = null
+        update {
+            it.copy(
+                stage = AccountStage.Login,
+                error = null,
+                notice = null,
+                otpSent = false,
+                otpMasked = "",
+                smsWaiting = false,
+            )
+        }
+    }
+
+    /** Starts self sign-up: sends an SMS code, then the panel creates the account on verify. */
+    fun startRegister(phone: String, name: String) {
+        val digits = phone.filter { it in '0'..'9' }
+        if (name.trim().length < 3) {
+            update { it.copy(error = "نام و نام خانوادگی را کامل وارد کنید") }
+            return
+        }
+        if (digits.length < 10) {
+            update { it.copy(error = "شماره باید با ۰۹ شروع شود و ۱۱ رقم باشد") }
+            return
+        }
+        smsWaitJob?.cancel()
+        update {
+            it.copy(
                 busy = true,
                 error = null,
                 notice = null,
-                inviteToken = invite,
+                phone = digits,
+                name = name.trim(),
+                otpSent = false,
+                otpMasked = "",
+                smsWaiting = false,
             )
         }
         scope.launch {
-            try {
-                val info = client.inviteLookup(invite)
-                update {
-                    it.copy(
-                        stage = AccountStage.Register,
-                        busy = false,
-                        invitePhone = info.phone,
-                        name = info.name.ifBlank { it.name },
-                    )
-                }
+            val masked = try {
+                client.requestOtp(digits)
             } catch (e: Throwable) {
-                update {
-                    it.copy(
-                        stage = AccountStage.Register,
-                        busy = false,
-                        error = e.message ?: "این لینک دعوت معتبر نیست",
-                    )
+                update { it.copy(busy = false, error = e.message ?: "ارسال کد انجام نشد") }
+                return@launch
+            }
+            update {
+                it.copy(
+                    busy = false,
+                    otpSent = true,
+                    otpMasked = masked.ifBlank { digits },
+                    notice = "کد شش‌رقمی به شمارهٔ شما ارسال شد",
+                )
+            }
+            if (!platform.supportsSmsCode) return@launch
+            if (platform.hasSmsCodePermission()) {
+                launchRegisterSms(digits, name.trim())
+            } else {
+                platform.requestSmsCodePermission { granted ->
+                    if (granted) launchRegisterSms(digits, name.trim())
                 }
             }
         }
     }
 
-    fun closeRegister() = update { it.copy(stage = AccountStage.Login, error = null, notice = null) }
-
-    fun completeRegister(code: String, name: String, password: String, repeat: String) {
-        val token = _state.value.inviteToken
-        if (token.isNullOrBlank()) {
-            update { it.copy(error = "لینک دعوت خوانده نشد؛ دوباره روی لینک بزنید") }
-            return
+    private fun launchRegisterSms(digits: String, name: String) {
+        smsWaitJob?.cancel()
+        smsWaitJob = scope.launch {
+            update { it.copy(smsWaiting = true) }
+            val code = platform.awaitSmsCode(90_000L)
+            if (code == null) {
+                update {
+                    it.copy(
+                        smsWaiting = false,
+                        notice = "پیامک کد نرسید یا دیر شد؛ کد را دستی وارد کنید",
+                    )
+                }
+                return@launch
+            }
+            update { it.copy(smsWaiting = false, busy = true) }
+            confirmRegisterOtp(digits, name, code)
         }
+    }
+
+    fun verifyRegisterOtp(code: String) {
         val digits = code.filter { it in '0'..'9' }
         if (digits.length != 6) {
-            update { it.copy(error = "کد شش‌رقمی که همراه لینک آمده را وارد کنید") }
+            update { it.copy(error = "کد شش‌رقمی را کامل وارد کنید") }
             return
         }
-        if (name.trim().length < 3) {
-            update { it.copy(error = "نام و نام خانوادگی را کامل وارد کنید") }
+        val current = _state.value
+        smsWaitJob?.cancel()
+        smsWaitJob = null
+        update { it.copy(busy = true, error = null, smsWaiting = false) }
+        scope.launch { confirmRegisterOtp(current.phone, current.name, digits) }
+    }
+
+    private suspend fun confirmRegisterOtp(phone: String, name: String, code: String) {
+        try {
+            client.verifyOtp(phone, code, name)
+            rememberPhone(phone)
+            _state.value = AccountUi(
+                stage = AccountStage.Loading,
+                phone = phone,
+                name = name,
+                notice = "حساب شما ساخته شد؛ خوش آمدید",
+            )
+            refresh(greet = true)
+        } catch (e: Throwable) {
+            update {
+                it.copy(
+                    busy = false,
+                    stage = AccountStage.Register,
+                    error = e.message ?: "ثبت‌نام انجام نشد",
+                )
+            }
+        }
+    }
+
+    /* --------------------------------------------------------------- forgot -- */
+
+    fun openForgot() {
+        smsWaitJob?.cancel()
+        smsWaitJob = null
+        update {
+            it.copy(
+                stage = AccountStage.Forgot,
+                busy = false,
+                error = null,
+                notice = null,
+                otpSent = false,
+                smsWaiting = false,
+            )
+        }
+    }
+
+    fun closeForgot() = update {
+        it.copy(stage = AccountStage.Login, error = null, notice = null, busy = false)
+    }
+
+    fun sendPasswordReset(phone: String) {
+        val digits = phone.filter { it in '0'..'9' }
+        if (digits.length < 10) {
+            update { it.copy(error = "شماره باید با ۰۹ شروع شود و ۱۱ رقم باشد") }
             return
         }
-        if (password.length < 8) {
-            update { it.copy(error = "رمز عبور باید دست‌کم ۸ نویسه باشد") }
-            return
-        }
-        if (password != repeat) {
-            update { it.copy(error = "رمز عبور و تکرار آن یکسان نیست") }
-            return
-        }
-        update { it.copy(busy = true, error = null) }
+        update { it.copy(busy = true, error = null, notice = null, phone = digits) }
         scope.launch {
             try {
-                val user = client.inviteComplete(token, digits, name.trim(), password)
-                val phone = user.phone.ifBlank { _state.value.invitePhone }
-                saveCredentials(phone.filter { it in '0'..'9' }, password)
-                _state.value = AccountUi(
-                    stage = AccountStage.Loading,
-                    phone = phone.filter { it in '0'..'9' },
-                    notice = "حساب شما ساخته شد؛ خوش آمدید",
-                    walletBalanceIrial = null,
-                )
-                refresh()
+                client.forgotPassword(digits)
+                update {
+                    it.copy(
+                        busy = false,
+                        notice = "اگر حسابی با این شماره باشد، لینک بازیابی رمز برایتان ارسال می‌شود",
+                    )
+                }
             } catch (e: Throwable) {
-                update { it.copy(busy = false, stage = AccountStage.Register, error = e.message ?: "ثبت‌نام انجام نشد") }
+                update { it.copy(busy = false, error = e.message ?: "ارسال لینک بازیابی انجام نشد") }
             }
         }
     }
@@ -983,6 +1078,10 @@ class AccountController(
             repository.setActive(AutoSelectIds.of(subscription.id))
         }
         return subscription?.name?.takeIf { it.isNotBlank() } ?: ACCOUNT_NAME
+    }
+
+    private fun rememberPhone(phone: String) {
+        if (phone.isNotBlank()) repository.putExtra("account.savedPhone", phone)
     }
 
     private fun saveCredentials(phone: String, password: String) {

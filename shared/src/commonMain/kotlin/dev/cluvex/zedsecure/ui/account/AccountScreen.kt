@@ -61,7 +61,6 @@ import dev.cluvex.zedsecure.data.account.PanelOrderRow
 import dev.cluvex.zedsecure.data.account.PanelSession
 import dev.cluvex.zedsecure.data.config.ConfigRepository
 import dev.cluvex.zedsecure.platform.AppInfo
-import dev.cluvex.zedsecure.platform.PendingInvite
 import dev.cluvex.zedsecure.shared.resources.Res
 import dev.cluvex.zedsecure.shared.resources.account_not_configured
 import dev.cluvex.zedsecure.ui.platform.LocalPlatform
@@ -116,16 +115,7 @@ fun AccountScreen(
     val ui by controller.state.collectAsState()
     val scope = rememberCoroutineScope()
 
-    // A tapped invitation link leaves its token here; open the form straight away.
-    LaunchedEffect(controller) {
-        val invite = PendingInvite.token
-        if (invite != null) {
-            PendingInvite.token = null
-            controller.openRegister(invite)
-        } else {
-            controller.refresh()
-        }
-    }
+    LaunchedEffect(controller) { controller.refresh() }
 
     var wasLogin by remember { mutableStateOf(false) }
     LaunchedEffect(ui.stage) {
@@ -222,14 +212,22 @@ fun AccountScreen(
                         onVerifyOtp = controller::verifyOtp,
                         onQuickLogin = controller::startSmsLogin,
                         onCancelOtp = controller::cancelOtp,
-                        onForgotPassword = { platform.openUri("https://id.kraltech.ir/#/forgot") },
-                        onRegister = { controller.openRegister(PendingInvite.token) },
+                        onForgotPassword = controller::openForgot,
+                        onRegister = controller::openRegister,
                     )
 
                     AccountStage.Register -> RegisterBlock(
                         ui = ui,
-                        onSubmit = controller::completeRegister,
+                        onSubmit = controller::startRegister,
+                        onVerify = controller::verifyRegisterOtp,
+                        onCancelOtp = controller::cancelOtp,
                         onBack = controller::closeRegister,
+                    )
+
+                    AccountStage.Forgot -> ForgotBlock(
+                        ui = ui,
+                        onSubmit = controller::sendPasswordReset,
+                        onBack = controller::closeForgot,
                     )
 
                     AccountStage.Account -> DashboardBlock(
@@ -378,84 +376,141 @@ private fun LoginBlock(
     var password by rememberSaveable { mutableStateOf("") }
     var code by rememberSaveable { mutableStateOf("") }
     var useOtp by rememberSaveable { mutableStateOf(false) }
+    var showPassword by rememberSaveable { mutableStateOf(false) }
 
     Column(
-        modifier = Modifier.fillMaxWidth().padding(top = 18.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        ZLogo(size = 92)
-        Text(
-            text = "ZedSecure",
-            style = TextStyle(color = TextMain, fontSize = 30.sp, fontWeight = FontWeight.Bold),
-        )
-        Text(
-            text = "اتصال سریع و امن به اینترنت",
-            style = TextStyle(color = TextMuted, fontSize = 13.sp),
-        )
-        Spacer(Modifier.height(10.dp))
+        AuthTopBar()
+
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = "ورود",
+                style = TextStyle(color = TextMain, fontSize = 28.sp, fontWeight = FontWeight.Bold),
+            )
+            Text(
+                text = if (useOtp) {
+                    "برای ورود، شماره موبایل خود را وارد کنید تا کد پیامکی برایتان ارسال شود."
+                } else {
+                    "برای ورود به حساب، شماره موبایل و رمز عبور خود را وارد کنید."
+                },
+                style = TextStyle(color = TextMuted, fontSize = 12.sp),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 10.dp),
+            )
+        }
 
         if (!useOtp) {
-            DarkField(
+            AuthField(
                 value = phoneText,
                 onChange = { phoneText = it },
                 placeholder = "شماره موبایل",
+                icon = "📱",
                 keyboardType = KeyboardType.Phone,
             )
-            DarkField(
+            AuthField(
                 value = password,
                 onChange = { password = it },
                 placeholder = "رمز عبور",
+                icon = "🔒",
                 keyboardType = KeyboardType.Password,
                 password = true,
+                shown = showPassword,
+                onToggleShow = { showPassword = !showPassword },
             )
-            LimeButton(text = "ورود  ←", enabled = !busy) { onLogin(phoneText, password) }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "فراموشی رمز عبور؟",
+                    style = TextStyle(color = Lime, fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                    modifier = Modifier.clickable { onForgotPassword() },
+                )
+            }
+            AuthButton(text = "ورود", enabled = !busy) { onLogin(phoneText, password) }
+            AuthSwitchLine(
+                question = "حساب ندارید؟",
+                action = "ثبت‌نام کنید",
+                onClick = onRegister,
+            )
+            AuthDivider()
             if (smsSupported) {
-                LimeButton(text = "ورود خودکار با پیامک", enabled = !busy) {
+                OutlinedAuthButton(text = "ورود خودکار با پیامک", enabled = !busy) {
                     useOtp = true
                     onQuickLogin(phoneText)
                 }
             }
+            Text(
+                text = "ورود با کد پیامکی (دستی)",
+                style = TextStyle(color = TextMuted, fontSize = 12.sp),
+                modifier = Modifier.fillMaxWidth().clickable { useOtp = true }.padding(vertical = 4.dp),
+                textAlign = TextAlign.Center,
+            )
         } else {
-            DarkField(
+            AuthField(
                 value = phoneText,
                 onChange = { phoneText = it },
                 placeholder = "شماره موبایل",
+                icon = "📱",
                 keyboardType = KeyboardType.Phone,
             )
             if (!otpSent) {
-                LimeButton(text = "ارسال کد پیامکی", enabled = !busy) { onRequestOtp(phoneText) }
+                AuthButton(text = "ارسال کد پیامکی", enabled = !busy) { onRequestOtp(phoneText) }
                 if (smsSupported) {
-                    LimeButton(text = "ورود خودکار با پیامک", enabled = !busy) { onQuickLogin(phoneText) }
+                    OutlinedAuthButton(text = "ورود خودکار با پیامک", enabled = !busy) {
+                        onQuickLogin(phoneText)
+                    }
                 }
             } else {
                 Text(
                     text = "کد برای ${otpMasked.ifBlank { phoneText }} ارسال شد",
                     style = TextStyle(color = TextMuted, fontSize = 12.sp),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 if (smsWaiting) {
                     Text(
                         text = "در انتظار پیامک… کد به‌طور خودکار وارد می‌شود",
                         style = TextStyle(color = Lime, fontSize = 12.sp),
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                DarkField(
+                AuthField(
                     value = code,
                     onChange = { input -> code = input.filter { it in '0'..'9' }.take(6) },
                     placeholder = "کد شش‌رقمی",
+                    icon = "🔑",
                     keyboardType = KeyboardType.Number,
                 )
-                LimeButton(text = "تأیید و ورود", enabled = !busy) { onVerifyOtp(code) }
+                AuthButton(text = "تأیید و ورود", enabled = !busy) { onVerifyOtp(code) }
                 Text(
                     text = "ارسال دوباره",
-                    style = TextStyle(color = TextMuted, fontSize = 11.sp),
-                    modifier = Modifier.clickable { onCancelOtp() },
+                    style = TextStyle(color = TextMuted, fontSize = 12.sp),
+                    modifier = Modifier.fillMaxWidth().clickable { onCancelOtp() }.padding(vertical = 2.dp),
+                    textAlign = TextAlign.Center,
                 )
             }
+            Text(
+                text = "ورود با رمز عبور",
+                style = TextStyle(color = Lime, fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                modifier = Modifier.fillMaxWidth().clickable {
+                    useOtp = false
+                    onCancelOtp()
+                }.padding(vertical = 4.dp),
+                textAlign = TextAlign.Center,
+            )
         }
 
         if (biometricAvailable && savedPhone.isNotBlank() && savedPassword.isNotBlank()) {
-            LimeButton(
+            OutlinedAuthButton(
                 text = "ورود با اثر انگشت / چهره",
                 enabled = !busy,
             ) {
@@ -468,149 +523,311 @@ private fun LoginBlock(
             }
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = if (useOtp) "ورود با رمز عبور" else "ورود / ثبت‌نام با پیامک",
-                style = TextStyle(color = Lime, fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
-                modifier = Modifier.clickable {
-                    useOtp = !useOtp
-                    if (!useOtp) onCancelOtp()
-                },
-            )
-            Text(
-                text = "فراموشی رمز عبور؟",
-                style = TextStyle(color = TextMuted, fontSize = 12.sp),
-                modifier = Modifier.clickable { onForgotPassword() },
-            )
-        }
-
-        Text(
-            text = "دعوت‌نامه دارید؟ ثبت‌نام با دعوت‌نامه",
-            style = TextStyle(color = TextMuted, fontSize = 11.sp),
-            modifier = Modifier.clickable { onRegister() },
-        )
-
         if (smsSupported) {
             Text(
                 text = "در ورود خودکار، برنامه فقط پیامک کد ورود را می‌خواند و چیزی ذخیره نمی‌کند.",
                 style = TextStyle(color = TextMuted, fontSize = 10.sp),
-                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                modifier = Modifier.fillMaxWidth(),
+                textAlign = TextAlign.Center,
             )
         }
-        Text(
-            text = "پس از ورود، رمز روی گوشی ذخیره می‌شود تا با اثر انگشت/چهره هم بتوانید وارد شوید.",
-            style = TextStyle(color = TextMuted, fontSize = 10.sp),
-            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-        )
     }
 }
 
 @Composable
 private fun RegisterBlock(
     ui: AccountUi,
-    onSubmit: (String, String, String, String) -> Unit,
+    onSubmit: (String, String) -> Unit,
+    onVerify: (String) -> Unit,
+    onCancelOtp: () -> Unit,
     onBack: () -> Unit,
 ) {
-    var code by rememberSaveable { mutableStateOf("") }
     var name by rememberSaveable(ui.name) { mutableStateOf(ui.name) }
-    var password by rememberSaveable { mutableStateOf("") }
-    var repeat by rememberSaveable { mutableStateOf("") }
-    var accepted by rememberSaveable { mutableStateOf(false) }
-
-    ScreenHeader(title = "ثبت‌نام", onBack = onBack)
+    var phone by rememberSaveable(ui.phone) { mutableStateOf(ui.phone) }
+    var code by rememberSaveable { mutableStateOf("") }
 
     Column(
-        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        ZLogo(size = 72)
-        Text(
-            text = "ساخت حساب جدید",
-            style = TextStyle(color = TextMain, fontSize = 22.sp, fontWeight = FontWeight.Bold),
+        AuthTopBar(onBack = onBack)
+
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = "ساخت حساب",
+                style = TextStyle(color = TextMain, fontSize = 28.sp, fontWeight = FontWeight.Bold),
+            )
+            Text(
+                text = "حساب جدید بسازید؛ برای ثبت‌نام به لینک دعوت نیازی نیست.",
+                style = TextStyle(color = TextMuted, fontSize = 12.sp),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 10.dp),
+            )
+        }
+
+        if (!ui.otpSent) {
+            AuthField(
+                value = name,
+                onChange = { name = it },
+                placeholder = "نام و نام خانوادگی",
+                icon = "👤",
+            )
+            AuthField(
+                value = phone,
+                onChange = { phone = it },
+                placeholder = "شماره موبایل",
+                icon = "📱",
+                keyboardType = KeyboardType.Phone,
+            )
+            AuthButton(
+                text = "ساخت حساب",
+                enabled = !ui.busy && name.isNotBlank() && phone.isNotBlank(),
+            ) { onSubmit(phone, name) }
+            AuthSwitchLine(
+                question = "قبلاً حساب دارید؟",
+                action = "وارد شوید",
+                onClick = onBack,
+            )
+            Text(
+                text = "ثبت‌نام با تأیید شماره موبایل از راه پیامک انجام می‌شود.",
+                style = TextStyle(color = TextMuted, fontSize = 10.sp),
+                modifier = Modifier.fillMaxWidth(),
+                textAlign = TextAlign.Center,
+            )
+        } else {
+            Text(
+                text = "کد برای ${ui.otpMasked.ifBlank { phone }} ارسال شد",
+                style = TextStyle(color = TextMuted, fontSize = 12.sp),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (ui.smsWaiting) {
+                Text(
+                    text = "در انتظار پیامک… کد به‌طور خودکار وارد می‌شود",
+                    style = TextStyle(color = Lime, fontSize = 12.sp),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            AuthField(
+                value = code,
+                onChange = { input -> code = input.filter { it in '0'..'9' }.take(6) },
+                placeholder = "کد شش‌رقمی",
+                icon = "🔑",
+                keyboardType = KeyboardType.Number,
+            )
+            AuthButton(text = "تأیید و ساخت حساب", enabled = !ui.busy) { onVerify(code) }
+            Text(
+                text = "تغییر شماره یا ارسال دوباره",
+                style = TextStyle(color = TextMuted, fontSize = 12.sp),
+                modifier = Modifier.fillMaxWidth().clickable { onCancelOtp() }.padding(vertical = 2.dp),
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ForgotBlock(
+    ui: AccountUi,
+    onSubmit: (String) -> Unit,
+    onBack: () -> Unit,
+) {
+    var phone by rememberSaveable(ui.phone) { mutableStateOf(ui.phone) }
+
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        AuthTopBar(onBack = onBack)
+
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = "بازیابی رمز عبور",
+                style = TextStyle(color = TextMain, fontSize = 28.sp, fontWeight = FontWeight.Bold),
+            )
+            Text(
+                text = "شماره موبایل خود را وارد کنید تا لینک بازیابی رمز برایتان ارسال شود.",
+                style = TextStyle(color = TextMuted, fontSize = 12.sp),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 10.dp),
+            )
+        }
+
+        AuthField(
+            value = phone,
+            onChange = { phone = it },
+            placeholder = "شماره موبایل",
+            icon = "📱",
+            keyboardType = KeyboardType.Phone,
+        )
+        AuthButton(text = "ادامه", enabled = !ui.busy && phone.isNotBlank()) { onSubmit(phone) }
+        AuthSwitchLine(
+            question = "رمزتان یادتان آمد؟",
+            action = "وارد شوید",
+            onClick = onBack,
         )
         Text(
-            text = "این حساب برای ورود به برنامه و پیگیری سفارش‌هاست.",
-            style = TextStyle(color = TextMuted, fontSize = 12.sp),
+            text = "لینک بازیابی فقط به شماره‌ای ارسال می‌شود که در حساب ثبت شده است.",
+            style = TextStyle(color = TextMuted, fontSize = 10.sp),
+            modifier = Modifier.fillMaxWidth(),
             textAlign = TextAlign.Center,
         )
     }
+}
 
-    DarkCard {
-        Text(
-            text = "شماره موبایل شما",
-            style = TextStyle(color = TextMuted, fontSize = 12.sp),
-        )
-        Text(
-            text = ui.invitePhone.ifBlank { "از لینک دعوت خوانده می‌شود" },
-            style = TextStyle(color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.Bold),
-        )
-        Text(
-            text = "این شماره را مدیر تعیین کرده است و تغییر نمی‌کند.",
-            style = TextStyle(color = TextMuted, fontSize = 11.sp),
-        )
+/* --------------------------------------------------------------- auth kit -- */
+
+@Composable
+private fun AuthTopBar(onBack: (() -> Unit)? = null) {
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .background(CardBgSoft, CircleShape)
+                .border(1.dp, Color(0xFF33264F), CircleShape)
+                .then(if (onBack != null) Modifier.clickable { onBack() } else Modifier),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (onBack != null) {
+                Text(
+                    text = "→",
+                    style = TextStyle(color = TextMain, fontSize = 18.sp, fontWeight = FontWeight.Bold),
+                )
+            } else {
+                ZLogo(size = 24)
+            }
+        }
     }
+}
 
-    DarkField(
-        value = name,
-        onChange = { name = it },
-        placeholder = "نام و نام خانوادگی",
-    )
-    DarkField(
-        value = code,
-        onChange = { input -> code = input.filter { it in '0'..'9' }.take(6) },
-        placeholder = "کد شش‌رقمی همراه لینک",
-        keyboardType = KeyboardType.Number,
-    )
-    DarkField(
-        value = password,
-        onChange = { password = it },
-        placeholder = "رمز عبور (دست‌کم ۸ نویسه)",
-        keyboardType = KeyboardType.Password,
-        password = true,
-    )
-    DarkField(
-        value = repeat,
-        onChange = { repeat = it },
-        placeholder = "تکرار رمز عبور",
-        keyboardType = KeyboardType.Password,
-        password = true,
-    )
-
+@Composable
+private fun AuthField(
+    value: String,
+    onChange: (String) -> Unit,
+    placeholder: String,
+    icon: String,
+    keyboardType: KeyboardType = KeyboardType.Text,
+    password: Boolean = false,
+    shown: Boolean = false,
+    onToggleShow: (() -> Unit)? = null,
+) {
     Row(
-        modifier = Modifier.fillMaxWidth().clickable { accepted = !accepted },
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(FieldBg, RoundedCornerShape(50))
+            .border(1.dp, Color(0xFF33264F), RoundedCornerShape(50))
+            .padding(horizontal = 18.dp, vertical = 15.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .size(22.dp)
-                .background(if (accepted) Lime else Color.Transparent, CircleShape)
-                .border(1.5.dp, if (accepted) Lime else TextMuted, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (accepted) Text("✓", style = TextStyle(color = Ink, fontSize = 12.sp, fontWeight = FontWeight.Bold))
+        Text(text = icon, style = TextStyle(fontSize = 15.sp))
+        Box(modifier = Modifier.weight(1f)) {
+            if (value.isEmpty()) {
+                Text(
+                    text = placeholder,
+                    style = TextStyle(color = TextMuted, fontSize = 13.sp),
+                )
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onChange,
+                singleLine = true,
+                textStyle = TextStyle(color = TextMain, fontSize = 14.sp),
+                cursorBrush = SolidColor(Lime),
+                keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                visualTransformation = if (password && !shown) PasswordVisualTransformation() else VisualTransformation.None,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
+        if (onToggleShow != null) {
+            Text(
+                text = if (shown) "پنهان" else "نمایش",
+                style = TextStyle(color = Lime, fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
+                modifier = Modifier.clickable { onToggleShow() },
+            )
+        }
+    }
+}
+
+@Composable
+private fun AuthButton(text: String, enabled: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                color = if (enabled) Lime else Color(0xFF3B4252),
+                shape = RoundedCornerShape(50),
+            )
+            .clickable(enabled = enabled) { onClick() }
+            .padding(vertical = 16.dp),
+        contentAlignment = Alignment.Center,
+    ) {
         Text(
-            text = "این شمارهٔ موبایل من است و قوانین را می‌پذیرم",
-            style = TextStyle(color = TextMain, fontSize = 12.sp),
+            text = text,
+            style = TextStyle(
+                color = if (enabled) Ink else TextMuted,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+            ),
         )
     }
+}
 
-    LimeButton(
-        text = "ساخت حساب",
-        enabled = !ui.busy && accepted && ui.inviteToken != null,
-        onClick = { onSubmit(code, name, password, repeat) },
-    )
+@Composable
+private fun OutlinedAuthButton(text: String, enabled: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(CardBg, RoundedCornerShape(50))
+            .border(1.dp, PurpleSoft, RoundedCornerShape(50))
+            .clickable(enabled = enabled) { onClick() }
+            .padding(vertical = 15.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            style = TextStyle(color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+        )
+    }
+}
 
-    Text(
-        text = "پس از ثبت‌نام، وارد برنامه می‌شوید و می‌توانید کیف پول را شارژ کنید و بسته بخرید.",
-        style = TextStyle(color = TextMuted, fontSize = 11.sp),
-    )
+@Composable
+private fun AuthSwitchLine(question: String, action: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text = question, style = TextStyle(color = TextMuted, fontSize = 12.sp))
+        Spacer(Modifier.size(6.dp))
+        Text(
+            text = action,
+            style = TextStyle(color = Lime, fontSize = 12.sp, fontWeight = FontWeight.Bold),
+            modifier = Modifier.clickable { onClick() },
+        )
+    }
+}
+
+@Composable
+private fun AuthDivider() {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(Modifier.weight(1f).height(1.dp).background(Color(0xFF2A2043)))
+        Text(text = "یا", style = TextStyle(color = TextMuted, fontSize = 11.sp))
+        Box(Modifier.weight(1f).height(1.dp).background(Color(0xFF2A2043)))
+    }
 }
 
 @Composable
