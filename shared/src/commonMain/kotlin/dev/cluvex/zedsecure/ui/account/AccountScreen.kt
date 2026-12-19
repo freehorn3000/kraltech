@@ -375,7 +375,8 @@ private fun LoginBlock(
     var phoneText by rememberSaveable(phone) { mutableStateOf(phone) }
     var password by rememberSaveable { mutableStateOf("") }
     var code by rememberSaveable { mutableStateOf("") }
-    var useOtp by rememberSaveable { mutableStateOf(false) }
+    // SMS login is the default; password login is one tap away.
+    var useOtp by rememberSaveable { mutableStateOf(true) }
     var showPassword by rememberSaveable { mutableStateOf(false) }
 
     Column(
@@ -395,7 +396,7 @@ private fun LoginBlock(
             )
             Text(
                 text = if (useOtp) {
-                    "برای ورود، شماره موبایل خود را وارد کنید تا کد پیامکی برایتان ارسال شود."
+                    "شماره موبایل خود را وارد کنید تا کد ورود پیامک شود."
                 } else {
                     "برای ورود به حساب، شماره موبایل و رمز عبور خود را وارد کنید."
                 },
@@ -462,11 +463,18 @@ private fun LoginBlock(
                 keyboardType = KeyboardType.Phone,
             )
             if (!otpSent) {
-                AuthButton(text = "ارسال کد پیامکی", enabled = !busy) { onRequestOtp(phoneText) }
                 if (smsSupported) {
-                    OutlinedAuthButton(text = "ورود خودکار با پیامک", enabled = !busy) {
+                    AuthButton(text = "ورود خودکار با پیامک", enabled = !busy) {
                         onQuickLogin(phoneText)
                     }
+                    Text(
+                        text = "دریافت کد پیامکی برای ورود دستی",
+                        style = TextStyle(color = TextMuted, fontSize = 12.sp),
+                        modifier = Modifier.fillMaxWidth().clickable { onRequestOtp(phoneText) }.padding(vertical = 4.dp),
+                        textAlign = TextAlign.Center,
+                    )
+                } else {
+                    AuthButton(text = "ارسال کد پیامکی", enabled = !busy) { onRequestOtp(phoneText) }
                 }
             } else {
                 Text(
