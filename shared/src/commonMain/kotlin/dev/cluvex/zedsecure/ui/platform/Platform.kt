@@ -148,7 +148,7 @@ interface Platform {
 
     fun openAlertSettings() {}
 
-    fun notifyAccountAlert(id: String, title: String, body: String) {}
+    fun notifyAccountAlert(id: String, title: String, body: String, imageUrl: String = "") {}
 
     /** Starts or stops the periodic background check for account alerts. */
     fun syncBackgroundAlerts(enabled: Boolean) {}

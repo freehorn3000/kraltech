@@ -1,22 +1,44 @@
 package dev.cluvex.zedsecure.ui.account
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.AsyncImage
+import coil3.compose.LocalPlatformContext
+import coil3.request.ImageRequest
 import dev.cluvex.zedsecure.core.VpnManager
 import dev.cluvex.zedsecure.data.account.PanelClient
 import dev.cluvex.zedsecure.data.account.PanelSession
@@ -34,6 +56,7 @@ data class AccountAlert(
     val title: String,
     val body: String,
     val link: String = "",
+    val image: String = "",
 )
 
 /**
@@ -76,6 +99,7 @@ object AccountAlertReader {
                     title = notice.title.ifBlank { "اعلان تازه" },
                     body = notice.body,
                     link = notice.link,
+                    image = notice.image,
                 )
             }
 
@@ -159,7 +183,14 @@ fun AccountAlertsHost(
                 }
                 val alerts = runCatching { AccountAlertReader.collect(client, session) }.getOrDefault(emptyList())
                 if (alerts.isNotEmpty()) {
-                    alerts.forEach { alert -> platform.notifyAccountAlert(alert.id, alert.title, alert.body) }
+                    alerts.forEach { alert ->
+                        platform.notifyAccountAlert(
+                            alert.id,
+                            alert.title,
+                            alert.body,
+                            absolutePanelUrl(baseUrl, alert.image).orEmpty(),
+                        )
+                    }
                     queue = queue + alerts
                 }
             }
@@ -171,6 +202,7 @@ fun AccountAlertsHost(
     if (current != null && !busy) {
         AccountAlertDialog(
             alert = current,
+            imageUrl = absolutePanelUrl(baseUrl, current.image),
             onDismiss = { queue = queue.drop(1) },
             onOpenNotices = {
                 queue = emptyList()
@@ -193,41 +225,91 @@ fun AccountAlertsHost(
 @Composable
 private fun AccountAlertDialog(
     alert: AccountAlert,
+    imageUrl: String?,
     onDismiss: () -> Unit,
     onOpenNotices: () -> Unit,
     onOpenLink: (String) -> Unit,
 ) {
-    AlertDialog(
+    Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = true),
-        containerColor = Color(0xFF171029),
-        titleContentColor = Color(0xFFF3EFFF),
-        textContentColor = Color(0xFF9C93B8),
-        title = {
-            Text(text = alert.title, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-        },
-        text = {
-            Text(
-                text = alert.body,
-                fontSize = 13.sp,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        },
-        confirmButton = {
-            if (alert.link.isNotBlank()) {
-                TextButton(onClick = { onOpenLink(alert.link) }) {
-                    Text(text = "مشاهده", color = Color(0xFFC9F53D), fontWeight = FontWeight.Bold)
+    ) {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(Color(0xFF171029)),
+            ) {
+                if (imageUrl != null) {
+                    val context = LocalPlatformContext.current
+                    AsyncImage(
+                        model = ImageRequest.Builder(context).data(imageUrl).crossfade(true).build(),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(170.dp)
+                            .background(Color(0xFF221741)),
+                    )
                 }
-            } else {
-                TextButton(onClick = onOpenNotices) {
-                    Text(text = "مشاهده در اعلان‌ها", color = Color(0xFFC9F53D), fontWeight = FontWeight.Bold)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFFC9F53D)),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "اعلان iLine",
+                            color = Color(0xFFC9F53D),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    Text(
+                        text = alert.title,
+                        color = Color(0xFFF3EFFF),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 17.sp,
+                    )
+                    if (alert.body.isNotBlank()) {
+                        Text(
+                            text = alert.body,
+                            color = Color(0xFFB9B0D4),
+                            fontSize = 13.sp,
+                            lineHeight = 20.sp,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TextButton(onClick = onDismiss) {
+                            Text(text = "بستن", color = Color(0xFF9C93B8))
+                        }
+                        if (alert.link.isNotBlank()) {
+                            TextButton(onClick = { onOpenLink(alert.link) }) {
+                                Text(text = "مشاهده", color = Color(0xFFC9F53D), fontWeight = FontWeight.Bold)
+                            }
+                        } else {
+                            TextButton(onClick = onOpenNotices) {
+                                Text(text = "مشاهده در اعلان‌ها", color = Color(0xFFC9F53D), fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
                 }
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(text = "بستن", color = Color(0xFF9C93B8))
-            }
-        },
-    )
+        }
+    }
 }

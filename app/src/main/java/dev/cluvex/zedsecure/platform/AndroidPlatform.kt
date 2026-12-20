@@ -518,8 +518,8 @@ class AndroidPlatform(
         }
     }
 
-    override fun notifyAccountAlert(id: String, title: String, body: String) {
-        dev.cluvex.zedsecure.core.AlertNotifications.post(context.applicationContext, id, title, body)
+    override fun notifyAccountAlert(id: String, title: String, body: String, imageUrl: String) {
+        dev.cluvex.zedsecure.core.AlertNotifications.post(context.applicationContext, id, title, body, imageUrl)
     }
 
     override fun syncBackgroundAlerts(enabled: Boolean) {

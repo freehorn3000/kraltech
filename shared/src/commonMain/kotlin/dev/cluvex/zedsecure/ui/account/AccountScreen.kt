@@ -38,6 +38,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Brush
@@ -46,6 +47,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -56,6 +58,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
+import coil3.compose.LocalPlatformContext
+import coil3.request.ImageRequest
 import dev.cluvex.zedsecure.data.account.PanelClient
 import dev.cluvex.zedsecure.data.account.PanelOrderRow
 import dev.cluvex.zedsecure.data.account.PanelSession
@@ -2410,9 +2415,22 @@ private fun NoticesBlock(ui: AccountUi, onRefresh: () -> Unit, onBack: () -> Uni
 
     ui.notices.forEach { notice ->
         val target = absolutePanelUrl(AppInfo.accountUrl, notice.link)
+        val imageUrl = absolutePanelUrl(AppInfo.accountUrl, notice.image)
         DarkCard(
             modifier = if (target != null) Modifier.clickable { platform.openUri(target) } else Modifier,
         ) {
+            if (imageUrl != null) {
+                val context = LocalPlatformContext.current
+                AsyncImage(
+                    model = ImageRequest.Builder(context).data(imageUrl).crossfade(true).build(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(150.dp)
+                        .clip(RoundedCornerShape(14.dp)),
+                )
+            }
             Text(
                 text = notice.title,
                 style = TextStyle(color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.Bold),

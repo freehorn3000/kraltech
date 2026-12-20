@@ -182,6 +182,7 @@ data class PanelNotice(
     val title: String,
     val body: String,
     val link: String,
+    val image: String,
     val read: Boolean,
     val createdAt: String,
 )
@@ -721,6 +722,7 @@ class PanelClient(
                 title = item.str("title").orEmpty(),
                 body = item.str("body").orEmpty(),
                 link = item.str("link").orEmpty(),
+                image = item.str("image").orEmpty(),
                 read = item.str("read_at") != null,
                 createdAt = item.str("created_at").orEmpty(),
             )

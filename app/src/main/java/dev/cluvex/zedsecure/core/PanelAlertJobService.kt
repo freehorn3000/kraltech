@@ -9,6 +9,7 @@ import android.content.Context
 import dev.cluvex.zedsecure.ZedSecureApp
 import dev.cluvex.zedsecure.core.AppLog as Log
 import dev.cluvex.zedsecure.data.account.PanelClient
+import dev.cluvex.zedsecure.data.account.absolutePanelUrl
 import dev.cluvex.zedsecure.platform.AndroidPlatform
 import dev.cluvex.zedsecure.platform.AppInfo
 import dev.cluvex.zedsecure.ui.account.AccountAlertReader
@@ -64,7 +65,13 @@ class PanelAlertJobService : JobService() {
                     val client = PanelClient(AppInfo.accountUrl, session)
                     val alerts = AccountAlertReader.collect(client, session)
                     alerts.forEach { alert ->
-                        AlertNotifications.post(ctx, alert.id, alert.title, alert.body)
+                        AlertNotifications.post(
+                            ctx,
+                            alert.id,
+                            alert.title,
+                            alert.body,
+                            absolutePanelUrl(AppInfo.accountUrl, alert.image).orEmpty(),
+                        )
                     }
                 }
             } catch (e: Throwable) {
