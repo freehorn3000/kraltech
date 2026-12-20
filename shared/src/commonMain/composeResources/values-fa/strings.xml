@@ -916,6 +916,7 @@
     <string name="update_checking">در حال بررسی…</string>
     <string name="update_up_to_date">آخرین نسخه را دارید</string>
     <string name="update_check_failed">بررسی به‌روزرسانی ناموفق بود</string>
+    <string name="update_permission_needed">اجازهٔ نصب برنامه را به این برنامه بدهید و دوباره «به‌روزرسانی» را بزنید.</string>
     <string name="rate_title">امتیاز به ZedSecure</string>
     <string name="rate_summary">ثبت امتیاز و نظر در گوگل‌پلی</string>
     <string name="rate_prompt_title">از ZedSecure راضی هستید؟</string>

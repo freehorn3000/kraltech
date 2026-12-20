@@ -26,6 +26,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,7 +45,9 @@ import dev.cluvex.zedsecure.platform.currentTimeMillis
 import dev.cluvex.zedsecure.shared.resources.Res
 import dev.cluvex.zedsecure.shared.resources.*
 import kotlinx.coroutines.launch
+import dev.cluvex.zedsecure.ui.platform.InstallPermissionRequired
 import dev.cluvex.zedsecure.ui.platform.LocalPlatform
+import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import dev.cluvex.zedsecure.ui.platform.appVerticalScroll
@@ -62,31 +65,40 @@ fun NudgeHost(
 
     var pendingUpdate by remember { mutableStateOf<UpdateInfo?>(null) }
     var showRate by remember { mutableStateOf(false) }
+    val currentSettings by rememberUpdatedState(settings)
 
-    LaunchedEffect(settings.lastUpdateCheckMs) {
-        val now = currentTimeMillis()
-        if (settings.lastUpdateCheckMs == 0L) {
-            onUpdateSettings { it.copy(lastUpdateCheckMs = now) }
-            return@LaunchedEffect
+    // Keeps checking while the app is open: at launch and then every few minutes
+    // when the last check is older than the interval. A successful check stores
+    // the time; a failed one is retried on the next pass.
+    LaunchedEffect(Unit) {
+        while (true) {
+            val s = currentSettings
+            val now = currentTimeMillis()
+            val due = s.lastUpdateCheckMs == 0L ||
+                now - s.lastUpdateCheckMs >= NudgePolicy.UPDATE_CHECK_INTERVAL_MS
+            if (due) {
+                val socks = if (VpnManager.status.value.state == ConnectionState.Connected) {
+                    VpnManager.activeSocksPort
+                } else {
+                    null
+                }
+                val info = UpdateChecker.fetchLatest(
+                    platform.distribution,
+                    platform.deviceAbis,
+                    socks,
+                    s.language.tag ?: "en",
+                )
+                if (info != null) {
+                    onUpdateSettings { it.copy(lastUpdateCheckMs = currentTimeMillis()) }
+                    if (UpdateChecker.compareVersions(info.versionName, AppInfo.versionName) > 0) {
+                        val snoozed = info.versionName == s.dismissedUpdateVersion &&
+                            currentTimeMillis() - s.dismissedUpdateAtMs < NudgePolicy.UPDATE_DISMISS_SNOOZE_MS
+                        if (!snoozed) pendingUpdate = info
+                    }
+                }
+            }
+            delay(5L * 60 * 1000)
         }
-        if (now - settings.lastUpdateCheckMs < NudgePolicy.UPDATE_CHECK_INTERVAL_MS) return@LaunchedEffect
-
-        onUpdateSettings { it.copy(lastUpdateCheckMs = now) }
-        val socks = if (VpnManager.status.value.state == ConnectionState.Connected) {
-            VpnManager.activeSocksPort
-        } else {
-            null
-        }
-        val info = UpdateChecker.fetchLatest(
-            platform.distribution,
-            platform.deviceAbis,
-            socks,
-            settings.language.tag ?: "en",
-        ) ?: return@LaunchedEffect
-        if (UpdateChecker.compareVersions(info.versionName, AppInfo.versionName) <= 0) return@LaunchedEffect
-        val snoozed = info.versionName == settings.dismissedUpdateVersion &&
-            now - settings.dismissedUpdateAtMs < NudgePolicy.UPDATE_DISMISS_SNOOZE_MS
-        if (!snoozed) pendingUpdate = info
     }
 
     LaunchedEffect(settings.successfulConnections, settings.ratePromptLastShownMs) {
@@ -133,6 +145,7 @@ fun UpdateDialog(info: UpdateInfo, onDismiss: () -> Unit) {
     val installable = remember(info) { platform.canInstallUpdate(info) }
     var progress by remember { mutableStateOf<Float?>(null) }
     var failed by remember { mutableStateOf(false) }
+    var permissionNeeded by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = { if (progress == null) onDismiss() },
         icon = {
@@ -187,6 +200,14 @@ fun UpdateDialog(info: UpdateInfo, onDismiss: () -> Unit) {
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
+                if (permissionNeeded) {
+                    Spacer(Modifier.padding(top = 12.dp))
+                    Text(
+                        stringResource(Res.string.update_permission_needed),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
                 if (failed) {
                     Spacer(Modifier.padding(top = 12.dp))
                     Text(
@@ -203,10 +224,11 @@ fun UpdateDialog(info: UpdateInfo, onDismiss: () -> Unit) {
                 onClick = {
                     if (installable && !failed) {
                         progress = 0f
+                        permissionNeeded = false
                         scope.launch {
-                            platform.installUpdate(info) { done -> progress = done }.onFailure {
+                            platform.installUpdate(info) { done -> progress = done }.onFailure { error ->
                                 progress = null
-                                failed = true
+                                if (error is InstallPermissionRequired) permissionNeeded = true else failed = true
                             }
                         }
                     } else {

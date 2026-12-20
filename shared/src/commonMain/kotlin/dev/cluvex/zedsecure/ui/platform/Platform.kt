@@ -5,6 +5,9 @@ import dev.cluvex.zedsecure.data.assets.GeoAssets
 import dev.cluvex.zedsecure.data.update.Distribution
 import dev.cluvex.zedsecure.data.update.GitHubReleases
 
+/** Raised when the user must allow this app to install apps before the update can start. */
+class InstallPermissionRequired : Exception("install permission required")
+
 data class LiveStats(
 
     val cpuPercent: Float? = null,

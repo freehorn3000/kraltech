@@ -924,6 +924,7 @@
     <string name="update_checking">Проверка…</string>
     <string name="update_up_to_date">У вас последняя версия</string>
     <string name="update_check_failed">Не удалось проверить обновления</string>
+    <string name="update_permission_needed">Разрешите этому приложению устанавливать приложения и нажмите «Обновить» ещё раз.</string>
     <string name="rate_title">Оценить ZedSecure</string>
     <string name="rate_summary">Поставить оценку и отзыв в Google Play</string>
     <string name="rate_prompt_title">Нравится ZedSecure?</string>

@@ -17,9 +17,12 @@ import dev.cluvex.zedsecure.data.assets.GeoAssets
 import dev.cluvex.zedsecure.data.update.Distribution
 import dev.cluvex.zedsecure.data.update.GitHubReleases
 import dev.cluvex.zedsecure.data.update.PlayStore
+import dev.cluvex.zedsecure.data.update.UpdateInfo
 import dev.cluvex.zedsecure.data.assets.GeoAssetsRepository
 import dev.cluvex.zedsecure.ui.platform.FilePick
+import dev.cluvex.zedsecure.ui.platform.InstallPermissionRequired
 import dev.cluvex.zedsecure.ui.platform.InstalledApp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
@@ -484,6 +487,103 @@ class AndroidPlatform(
             )
         }.isSuccess
         if (!opened) openUri(PlayStore.WEB_URL)
+    }
+
+    override fun canInstallUpdate(info: UpdateInfo): Boolean {
+        if (distribution != Distribution.GitHub) return false
+        val url = info.downloadUrl?.substringBefore('?') ?: return false
+        return url.endsWith(".apk", ignoreCase = true)
+    }
+
+    /**
+     * Downloads the new APK into the app cache and opens the system installer.
+     * If the phone has not allowed this app to install apps yet, the matching
+     * settings page is opened and the caller is told to ask the user again.
+     */
+    override suspend fun installUpdate(info: UpdateInfo, progress: (Float) -> Unit): Result<Unit> {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O &&
+            !context.packageManager.canRequestPackageInstalls()
+        ) {
+            runCatching {
+                context.startActivity(
+                    Intent(
+                        AndroidSettings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:${context.packageName}"),
+                    ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) },
+                )
+            }
+            return Result.failure(InstallPermissionRequired())
+        }
+        val url = info.downloadUrl
+        if (url.isNullOrBlank()) return Result.failure(IllegalStateException("no download link"))
+        return try {
+            val apk = withContext(Dispatchers.IO) { downloadUpdateApk(url, info.versionName, progress) }
+            progress(1f)
+            val uri = androidx.core.content.FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                apk,
+            )
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(intent)
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    private fun downloadUpdateApk(url: String, version: String, progress: (Float) -> Unit): java.io.File {
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        val dir = java.io.File(context.cacheDir, "shared/updates").apply { mkdirs() }
+        val safe = version.replace(Regex("[^0-9A-Za-z._-]"), "_")
+        val apk = java.io.File(dir, "ZedSecure-$safe.apk")
+        val part = java.io.File(dir, "ZedSecure-$safe.apk.part")
+        dir.listFiles()?.forEach { if (it != apk && it != part) it.delete() }
+        part.delete()
+
+        val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+            connectTimeout = 20_000
+            readTimeout = 30_000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", AppInfo.userAgent)
+            setRequestProperty("Accept", "application/octet-stream")
+        }
+        try {
+            val code = conn.responseCode
+            if (code !in 200..299) error("HTTP $code")
+            val total = conn.contentLengthLong
+            var lastReport = 0L
+            conn.inputStream.use { input ->
+                part.outputStream().use { out ->
+                    val buffer = ByteArray(64 * 1024)
+                    var done = 0L
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        out.write(buffer, 0, n)
+                        done += n
+                        val now = System.currentTimeMillis()
+                        if (total > 0 && now - lastReport > 150) {
+                            lastReport = now
+                            val value = (done.toFloat() / total).coerceIn(0f, 0.99f)
+                            main.post { progress(value) }
+                        }
+                    }
+                }
+            }
+            if (part.length() < 1_000_000L) error("download too small")
+            if (apk.exists()) apk.delete()
+            if (!part.renameTo(apk)) {
+                part.copyTo(apk, overwrite = true)
+                part.delete()
+            }
+            return apk
+        } finally {
+            conn.disconnect()
+        }
     }
 
     override val supportsAccountAlerts: Boolean get() = true

@@ -884,6 +884,7 @@
     <string name="update_checking">Comprobando…</string>
     <string name="update_up_to_date">Tienes la última versión</string>
     <string name="update_check_failed">No se pudo comprobar si hay actualizaciones</string>
+    <string name="update_permission_needed">Permite que esta app instale aplicaciones y pulsa Actualizar de nuevo.</string>
     <string name="rate_title">Valorar ZedSecure</string>
     <string name="rate_summary">Deja una valoración y una reseña en Google Play</string>
     <string name="rate_prompt_title">¿Te gusta ZedSecure?</string>

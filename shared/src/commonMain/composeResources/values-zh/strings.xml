@@ -924,6 +924,7 @@
     <string name="update_checking">正在检查…</string>
     <string name="update_up_to_date">已是最新版本</string>
     <string name="update_check_failed">无法检查更新</string>
+    <string name="update_permission_needed">请允许此应用安装应用，然后再次点击更新。</string>
     <string name="rate_title">为 ZedSecure 评分</string>
     <string name="rate_summary">在 Google Play 上评分并评价</string>
     <string name="rate_prompt_title">喜欢 ZedSecure 吗？</string>

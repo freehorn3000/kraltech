@@ -22,13 +22,15 @@ object PlayStore {
 enum class Distribution { PlayStore, GitHub }
 
 object GitHubReleases {
-    const val REPO = "CluvexStudio/ZedSecure"
+    const val REPO = "freehorn3000/kraltech"
 
     const val PROJECT_URL = "https://github.com/$REPO"
 
-    const val LATEST_URL = "$PROJECT_URL/releases/latest"
+    const val LATEST_TAG = "android-latest"
 
-    const val LATEST_API = "https://api.github.com/repos/$REPO/releases/latest"
+    const val LATEST_URL = "$PROJECT_URL/releases/tag/$LATEST_TAG"
+
+    const val LATEST_API = "https://api.github.com/repos/$REPO/releases/tags/$LATEST_TAG"
 }
 
 data class UpdateInfo(
@@ -83,20 +85,27 @@ object UpdateChecker {
         val root = releaseJson.parseToJsonElement(body) as? JsonObject ?: return null
         fun JsonObject.text(key: String) = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
         val tag = root.text("tag_name") ?: return null
-        val version = Regex("""\d+(?:\.\d+)+""").find(tag)?.value ?: return null
         val assets = (root["assets"] as? JsonArray).orEmpty().mapNotNull { element ->
             val asset = element as? JsonObject ?: return@mapNotNull null
             val name = asset.text("name") ?: return@mapNotNull null
             val url = asset.text("browser_download_url") ?: return@mapNotNull null
             name to url
         }.toMap()
+        val versionPattern = Regex("""\d+(?:\.\d+)+""")
+        val version = versionPattern.find(tag)?.value
+            ?: versionPattern.find(root.text("name").orEmpty())?.value
+            ?: assets.keys.firstNotNullOfOrNull {
+                Regex("""^ZedSecure-(\d+(?:\.\d+)+)-""").find(it)?.groupValues?.get(1)
+            }
+            ?: return null
         val apk = if (abis.isEmpty()) null else {
             (abis.map { "ZedSecure-$version-$it.apk" } + "ZedSecure-$version-universal.apk")
                 .firstNotNullOfOrNull { assets[it] }
         }
+        val body = root.text("body").orEmpty()
         return UpdateInfo(
             versionName = version,
-            releaseNotes = releaseNotesFrom(root.text("body").orEmpty()),
+            releaseNotes = releaseNotesFrom(body).ifBlank { body.trim() },
             downloadUrl = apk ?: root.text("html_url") ?: GitHubReleases.LATEST_URL,
             assets = assets,
         )
