@@ -60,8 +60,8 @@ object AlertNotifications {
                     .setStyle(
                         NotificationCompat.BigPictureStyle()
                             .bigPicture(bitmap)
-                            .bigContentTitle(title)
-                            .summaryText(body),
+                            .setBigContentTitle(title)
+                            .setSummaryText(body),
                     )
                     .build()
                 runCatching { nm.notify(notificationId(alertId), withImage) }
