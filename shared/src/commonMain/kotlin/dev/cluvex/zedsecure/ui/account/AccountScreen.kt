@@ -2422,7 +2422,7 @@ private fun NoticesBlock(ui: AccountUi, onRefresh: () -> Unit, onBack: () -> Uni
             if (imageUrl != null) {
                 val context = LocalPlatformContext.current
                 AsyncImage(
-                    model = ImageRequest.Builder(context).data(imageUrl).crossfade(true).build(),
+                    model = ImageRequest.Builder(context).data(imageUrl).build(),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
