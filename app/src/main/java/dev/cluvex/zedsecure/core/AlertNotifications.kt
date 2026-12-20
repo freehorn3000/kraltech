@@ -9,6 +9,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import androidx.core.graphics.drawable.toBitmap
 import dev.cluvex.zedsecure.MainActivity
 import dev.cluvex.zedsecure.R
 import java.io.ByteArrayOutputStream
@@ -69,16 +70,23 @@ object AlertNotifications {
         }
     }
 
-    private fun builder(ctx: Context, alertId: String, title: String, body: String): NotificationCompat.Builder =
-        NotificationCompat.Builder(ctx, CHANNEL_ID)
+    private fun builder(ctx: Context, alertId: String, title: String, body: String): NotificationCompat.Builder {
+        val appIcon = runCatching {
+            ctx.packageManager.getApplicationIcon(ctx.packageName)
+                .toBitmap(128, 128)
+        }.getOrNull()
+        return NotificationCompat.Builder(ctx, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_tile_zed)
+            .setLargeIcon(appIcon)
             .setContentTitle(title)
             .setContentText(body)
-            .setColor(0xFF5B2BB5.toInt())
+            .setColor(0xFF2F6BFF.toInt())
+            .setColorized(false)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             .setContentIntent(openNotices(ctx, alertId))
+    }
 
     /** Downloads the promo image with short timeouts and a size cap. */
     private fun downloadBitmap(url: String): Bitmap? {

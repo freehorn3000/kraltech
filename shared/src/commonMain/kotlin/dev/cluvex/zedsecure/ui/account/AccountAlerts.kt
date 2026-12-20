@@ -1,6 +1,7 @@
 package dev.cluvex.zedsecure.ui.account
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -26,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -40,6 +43,10 @@ import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import dev.cluvex.zedsecure.core.VpnManager
+import dev.cluvex.zedsecure.shared.resources.Res
+import dev.cluvex.zedsecure.shared.resources.ic_keyboard_arrow_down
+import dev.cluvex.zedsecure.shared.resources.ic_zed_glyph
+import org.jetbrains.compose.resources.painterResource
 import dev.cluvex.zedsecure.data.account.PanelClient
 import dev.cluvex.zedsecure.data.account.PanelSession
 import dev.cluvex.zedsecure.data.account.absolutePanelUrl
@@ -235,12 +242,85 @@ private fun AccountAlertDialog(
         properties = DialogProperties(usePlatformDefaultWidth = true),
     ) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            val openAction: () -> Unit = {
+                if (alert.link.isNotBlank()) onOpenLink(alert.link) else onOpenNotices()
+            }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(Color(0xFF171029)),
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(Color(0xFF141416))
+                    .clickable(onClick = openAction),
             ) {
+                // Header: app icon, name and time, like a phone notification.
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 18.dp, end = 18.dp, top = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF2F6BFF)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painter = painterResource(Res.drawable.ic_zed_glyph),
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = "iLine",
+                        color = Color(0xFFF5F5F7),
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "•  همین حالا",
+                        color = Color(0xFF9A9AA2),
+                        fontSize = 14.sp,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF1F1F23)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painter = painterResource(Res.drawable.ic_keyboard_arrow_down),
+                            contentDescription = null,
+                            tint = Color(0xFFE5E5EA),
+                            modifier = Modifier
+                                .size(20.dp)
+                                .rotate(180f),
+                        )
+                    }
+                }
+                Text(
+                    text = alert.title,
+                    color = Color(0xFFF7F7F8),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 20.sp,
+                    lineHeight = 29.sp,
+                    modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 16.dp),
+                )
+                if (alert.body.isNotBlank()) {
+                    Text(
+                        text = alert.body,
+                        color = Color(0xFFA1A1AA),
+                        fontSize = 14.sp,
+                        lineHeight = 22.sp,
+                        modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 10.dp),
+                    )
+                }
                 if (imageUrl != null) {
                     val context = LocalPlatformContext.current
                     AsyncImage(
@@ -249,64 +329,28 @@ private fun AccountAlertDialog(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(170.dp)
-                            .background(Color(0xFF221741)),
+                            .padding(start = 16.dp, end = 16.dp, top = 16.dp)
+                            .height(178.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Color(0xFF1E1E22)),
                     )
                 }
-                Column(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                        .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFFC9F53D)),
-                        )
-                        Spacer(Modifier.width(6.dp))
+                    TextButton(onClick = onDismiss) {
+                        Text(text = "بستن", color = Color(0xFF9A9AA2))
+                    }
+                    TextButton(onClick = openAction) {
                         Text(
-                            text = "اعلان iLine",
-                            color = Color(0xFFC9F53D),
-                            fontSize = 11.sp,
+                            text = if (alert.link.isNotBlank()) "مشاهده" else "مشاهده در اعلان‌ها",
+                            color = Color(0xFF5B8CFF),
                             fontWeight = FontWeight.Bold,
                         )
-                    }
-                    Text(
-                        text = alert.title,
-                        color = Color(0xFFF3EFFF),
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 17.sp,
-                    )
-                    if (alert.body.isNotBlank()) {
-                        Text(
-                            text = alert.body,
-                            color = Color(0xFFB9B0D4),
-                            fontSize = 13.sp,
-                            lineHeight = 20.sp,
-                        )
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 4.dp),
-                        horizontalArrangement = Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        TextButton(onClick = onDismiss) {
-                            Text(text = "بستن", color = Color(0xFF9C93B8))
-                        }
-                        if (alert.link.isNotBlank()) {
-                            TextButton(onClick = { onOpenLink(alert.link) }) {
-                                Text(text = "مشاهده", color = Color(0xFFC9F53D), fontWeight = FontWeight.Bold)
-                            }
-                        } else {
-                            TextButton(onClick = onOpenNotices) {
-                                Text(text = "مشاهده در اعلان‌ها", color = Color(0xFFC9F53D), fontWeight = FontWeight.Bold)
-                            }
-                        }
                     }
                 }
             }
