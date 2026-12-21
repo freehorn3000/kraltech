@@ -150,6 +150,11 @@ fun AccountScreen(
         }
     }
 
+    // پیشنهاد شارژ کیف پول: حداکثر یک بار در روز، وقتی داشبورد حساب باز است.
+    LaunchedEffect(ui.stage) {
+        if (ui.stage == AccountStage.Account) platform.notifyWalletPromoIfDue()
+    }
+
     // A tap on the wallet top-up promotion notification opens the wallet.
     val walletTick by AccountWalletOpen.requests.collectAsState()
     LaunchedEffect(walletTick, ui.stage) {

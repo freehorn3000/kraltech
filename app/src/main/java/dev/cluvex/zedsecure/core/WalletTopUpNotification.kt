@@ -103,4 +103,30 @@ object WalletTopUpNotification {
     }
 
     fun show(ctx: Context) = post(ctx)
+
+    /**
+     * Shows the promo at most once per local day and only when notifications are allowed.
+     * Called from the background alert job and from the account dashboard.
+     */
+    fun showDaily(ctx: Context) {
+        val app = ctx.applicationContext
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            app.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) return
+        if (!androidx.core.app.NotificationManagerCompat.from(app).areNotificationsEnabled()) return
+        val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val day = dayKey()
+        if (prefs.getString(KEY_DAY, null) == day) return
+        post(app)
+        prefs.edit().putString(KEY_DAY, day).apply()
+    }
+
+    private fun dayKey(): String {
+        val cal = java.util.Calendar.getInstance()
+        return cal.get(java.util.Calendar.YEAR).toString() + "-" + cal.get(java.util.Calendar.DAY_OF_YEAR).toString()
+    }
+
+    private const val PREFS = "zed_wallet_promo"
+    private const val KEY_DAY = "last_day"
 }

@@ -632,6 +632,10 @@ class AndroidPlatform(
         dev.cluvex.zedsecure.core.AlertNotifications.post(context.applicationContext, id, title, body, imageUrl)
     }
 
+    override fun notifyWalletPromoIfDue() {
+        dev.cluvex.zedsecure.core.WalletTopUpNotification.showDaily(context.applicationContext)
+    }
+
     override fun syncBackgroundAlerts(enabled: Boolean) {
         dev.cluvex.zedsecure.core.PanelAlertScheduler.sync(context.applicationContext, enabled)
     }

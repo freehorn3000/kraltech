@@ -62,6 +62,7 @@ class PanelAlertJobService : JobService() {
             try {
                 val session = panelSession(app.container.configRepository, platform)
                 if (session.signedIn) {
+                    WalletTopUpNotification.showDaily(ctx)
                     val client = PanelClient(AppInfo.accountUrl, session)
                     val alerts = AccountAlertReader.collect(client, session)
                     alerts.forEach { alert ->

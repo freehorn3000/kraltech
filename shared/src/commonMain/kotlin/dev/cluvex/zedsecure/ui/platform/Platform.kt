@@ -161,6 +161,9 @@ interface Platform {
 
     fun notifyAccountAlert(id: String, title: String, body: String, imageUrl: String = "") {}
 
+    /** Shows the wallet top-up promo notification at most once per day. */
+    fun notifyWalletPromoIfDue() {}
+
     /** Starts or stops the periodic background check for account alerts. */
     fun syncBackgroundAlerts(enabled: Boolean) {}
 
