@@ -106,7 +106,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     private val openZsxLauncher =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri == null) return@registerForActivityResult
-            offerLockedConfig(uri)
+            lifecycleScope.launch { offerLockedConfig(uri) }
         }
 
     private fun importZsx() {
@@ -119,12 +119,38 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             val pending = filePickPending
             filePickPending = null
             if (uri == null) { pending?.complete(null); return@registerForActivityResult }
-            val bytes = runCatching {
-                contentResolver.openInputStream(uri)?.use { it.readBytes() }
-            }.getOrNull()
-            val name = uri.lastPathSegment?.substringAfterLast('/') ?: "file"
-            pending?.complete(if (bytes != null) FilePick(name, bytes) else null)
+            lifecycleScope.launch {
+                val bytes = readFile(uri, MAX_PICKED_BYTES)
+                val name = displayNameOf(uri) ?: uri.lastPathSegment?.substringAfterLast('/') ?: "file"
+                pending?.complete(if (bytes != null) FilePick(name, bytes) else null)
+            }
         }
+
+    private suspend fun readFile(uri: Uri, limit: Int): ByteArray? {
+        val read = withContext(Dispatchers.IO) {
+            runCatching {
+                contentResolver.openInputStream(uri)?.use { input ->
+                    val out = java.io.ByteArrayOutputStream()
+                    val buffer = ByteArray(64 * 1024)
+                    while (out.size() <= limit) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        out.write(buffer, 0, count)
+                    }
+                    out
+                }
+            }.getOrNull()
+        } ?: return null
+        if (read.size() <= limit) return read.toByteArray()
+        toast(getString(R.string.file_too_large, limit / (1024 * 1024)))
+        return null
+    }
+
+    private fun displayNameOf(uri: Uri): String? = runCatching {
+        contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0)?.takeIf { it.isNotBlank() } else null
+        }
+    }.getOrNull()
 
     private var qrScanPending: ((String?) -> Unit)? = null
     private val qrScanLauncher =
@@ -142,12 +168,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
             val pending = imagePickPending
             imagePickPending = null
-            pending?.complete(
-                uri?.let {
-                    runCatching { contentResolver.openInputStream(it)?.use { s -> s.readBytes() } }
-                        .getOrNull()
-                },
-            )
+            lifecycleScope.launch { pending?.complete(uri?.let { readFile(it, MAX_PICKED_BYTES) }) }
         }
 
     private suspend fun pickImage(): ByteArray? {
@@ -263,9 +284,10 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
 
     private fun handleConnectRequest(intent: Intent?) {
         if (intent?.action != dev.cluvex.zedsecure.core.VpnNotifications.ACTION_CONNECT) return
-
+        val trusted = dev.cluvex.zedsecure.core.LocalSecrets.isConnectRequest(this, intent)
         intent.action = null
-        if (VpnManager.status.value.state.isActive) return
+        dev.cluvex.zedsecure.core.LocalSecrets.forget(intent)
+        if (!trusted || VpnManager.status.value.state.isActive) return
         toggleConnection()
     }
 
@@ -278,13 +300,11 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             else -> null
         } ?: return
 
-        offerLockedConfig(uri)
+        lifecycleScope.launch { offerLockedConfig(uri) }
     }
 
-    private fun offerLockedConfig(uri: Uri) {
-        val bytes = runCatching {
-            contentResolver.openInputStream(uri)?.use { it.readBytes() }
-        }.getOrNull()
+    private suspend fun offerLockedConfig(uri: Uri) {
+        val bytes = readFile(uri, MAX_LOCKED_BYTES)
         if (bytes == null) {
             toast(getString(R.string.zsx_invalid))
             return
@@ -311,11 +331,12 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
 
         if (savedInstanceState == null) {
             if (!handleDeepLink(intent)) handleIncomingZsx(intent)
+            handleConnectRequest(intent)
         }
-        handleConnectRequest(intent)
         handleAccountNoticeIntent(intent)
         val repo = (application as ZedSecureApp).container.settingsRepository
         enableEdgeToEdge()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
         setContent {
             val settings by repo.settings.collectAsStateWithLifecycle()
             val dark = when (settings.themeMode) {
@@ -324,6 +345,17 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                 ThemeMode.Dark -> true
             }
             val langTag = settings.language.tag ?: resources.configuration.locales[0].language
+            val noirBars = settings.appDesign == dev.cluvex.zedsecure.domain.model.AppDesign.Noir
+            val systemDark = isSystemInDarkTheme()
+            var noirBarsApplied by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+            androidx.compose.runtime.LaunchedEffect(noirBars, systemDark) {
+                if (noirBars || noirBarsApplied) {
+                    val bars = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+                    bars.isAppearanceLightStatusBars = !noirBars && !systemDark
+                    bars.isAppearanceLightNavigationBars = !noirBars && !systemDark
+                    noirBarsApplied = noirBars
+                }
+            }
             ZedSecureTheme(
                 darkTheme = dark,
                 dynamicColor = settings.dynamicColor,
@@ -334,6 +366,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                 design = settings.appDesign,
                 bento = settings.bento,
                 glass = settings.glass,
+                noir = settings.noir,
+                reduceMotion = settings.reduceMotion,
                 animateColors = !settings.reduceMotion,
                 languageTag = langTag,
                 fontScale = settings.uiFontScale.scale,
@@ -514,6 +548,11 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
 
     private fun toast(message: String) {
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+    }
+
+    private companion object {
+        const val MAX_PICKED_BYTES = 64 * 1024 * 1024
+        const val MAX_LOCKED_BYTES = 8 * 1024 * 1024
     }
 }
 

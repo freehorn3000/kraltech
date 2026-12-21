@@ -12,6 +12,7 @@ import android.os.ParcelFileDescriptor
 import android.os.Process
 import dev.cluvex.zedsecure.core.AppLog as Log
 import androidx.core.app.NotificationCompat
+import dev.cluvex.zedsecure.domain.config.SingBoxConfigs
 import dev.cluvex.zedsecure.domain.model.AppSettings
 import dev.cluvex.zedsecure.platform.AppInfo
 import java.io.File
@@ -63,6 +64,7 @@ class SingBoxEngine(
     @Volatile private var client: CommandClient? = null
     @Volatile private var tun: ParcelFileDescriptor? = null
     @Volatile private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    @Volatile private var guard: FlowGuard? = null
 
     @Volatile var uplinkTotal: Long = 0; private set
     @Volatile var downlinkTotal: Long = 0; private set
@@ -75,13 +77,15 @@ class SingBoxEngine(
         server = commandServer
         try {
             commandServer.start()
-            commandServer.startOrReloadService(configJson, OverrideOptions())
+            commandServer.startOrReloadService(SingBoxConfigs.guardForDevice(configJson), OverrideOptions())
         } catch (e: Exception) {
             stop()
             throw e
         }
         active.set(true)
         connectClient()
+        running = this
+        if (watchingConnections) startConnections()
     }
 
     private fun connectClient() {
@@ -101,6 +105,8 @@ class SingBoxEngine(
 
     fun stop() {
         val wasActive = active.getAndSet(false)
+        if (running === this) running = null
+        stopConnections()
         runCatching { client?.disconnect() }
         client = null
         server?.let { s ->
@@ -112,6 +118,76 @@ class SingBoxEngine(
         runCatching { tun?.close() }
         tun = null
         if (wasActive) Log.i(TAG, "stopped")
+    }
+
+    @Volatile private var connectionClient: CommandClient? = null
+
+    private fun startConnections() {
+        if (connectionClient != null || !active.get()) return
+        val options = CommandClientOptions().apply {
+            addCommand(Libbox.CommandConnections)
+            statusInterval = 1_000_000_000L
+        }
+        val commandClient = CommandClient(connectionHandler, options)
+        connectionClient = commandClient
+        Thread({
+            runCatching { commandClient.connect() }
+                .onFailure { Log.w(TAG, "connections client", it) }
+        }, "sing-box-connections").start()
+    }
+
+    private fun stopConnections() {
+        val commandClient = connectionClient ?: return
+        connectionClient = null
+        runCatching { commandClient.disconnect() }
+    }
+
+    private val connectionHandler = object : CommandClientHandler {
+        override fun connected() = Unit
+        override fun disconnected(message: String?) = Unit
+        override fun clearLogs() = Unit
+        override fun setDefaultLogLevel(level: Int) = Unit
+        override fun initializeClashMode(modeList: StringIterator?, currentMode: String?) = Unit
+        override fun updateClashMode(newMode: String?) = Unit
+        override fun writeGroups(groups: OutboundGroupIterator?) = Unit
+        override fun writeOutbounds(outbounds: OutboundGroupItemIterator?) = Unit
+        override fun writeLogs(messageList: LogIterator?) = Unit
+        override fun writeStatus(message: StatusMessage?) = Unit
+
+        override fun writeConnectionEvents(events: ConnectionEvents?) {
+            val iterator = events?.iterator() ?: return
+            val records = ArrayList<ConnRecord>()
+            while (iterator.hasNext()) {
+                val event = iterator.next() ?: continue
+                if (event.type.toLong() != Libbox.ConnectionEventNew) continue
+                val connection = event.connection ?: continue
+                records += recordOf(connection)
+            }
+            if (records.isNotEmpty()) ConnectionFeed.ingest(records)
+        }
+    }
+
+    private fun recordOf(connection: libbox.Connection): ConnRecord {
+        val destination = connection.destination.orEmpty()
+        val split = destination.lastIndexOf(':')
+        val address = if (split > 0) destination.substring(0, split) else destination
+        val port = if (split > 0) destination.substring(split + 1).toIntOrNull() ?: 0 else 0
+        val outboundType = connection.outboundType.orEmpty().lowercase()
+        val outbound = when (outboundType) {
+            "direct", "block", "dns" -> outboundType
+            else -> connection.outbound.orEmpty()
+        }
+        return ConnRecord(
+            time = connection.createdAt.takeIf { it > 0 } ?: System.currentTimeMillis(),
+            network = connection.network.orEmpty(),
+            host = connection.domain?.takeIf { it.isNotBlank() } ?: address,
+            port = port,
+            inbound = connection.inbound.orEmpty(),
+            outbound = outbound,
+            rule = connection.rule.orEmpty(),
+            protocol = connection.protocol.orEmpty(),
+            app = connection.processInfo?.userName.orEmpty(),
+        )
     }
 
     fun resetNetwork() {
@@ -139,13 +215,23 @@ class SingBoxEngine(
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
                 throw UnsupportedOperationException("finding a connection's app needs Android 10")
             }
-            val cm = service.getSystemService(ConnectivityManager::class.java)
-                ?: throw IOException("no connectivity service")
-            val uid = cm.getConnectionOwnerUid(
-                ipProtocol,
-                InetSocketAddress(sourceAddress, sourcePort),
-                InetSocketAddress(destinationAddress, destinationPort),
-            )
+            val gate = guard
+            val uid = runCatching {
+                val cm = service.getSystemService(ConnectivityManager::class.java)
+                    ?: throw IOException("no connectivity service")
+                cm.getConnectionOwnerUid(
+                    ipProtocol,
+                    InetSocketAddress(sourceAddress, sourcePort),
+                    InetSocketAddress(destinationAddress, destinationPort),
+                )
+            }.getOrElse { if (gate == null) throw it else Process.INVALID_UID }
+            if (gate != null && !gate.allowsUid(uid)) {
+                return ConnectionOwner().apply {
+                    userId = uid
+                    userName = SingBoxConfigs.BLOCKED_APP
+                    setAndroidPackageNames(strings(listOf(SingBoxConfigs.BLOCKED_APP)))
+                }
+            }
             if (uid == Process.INVALID_UID) throw IOException("connection owner not found")
             val packages = service.packageManager.getPackagesForUid(uid)?.toList().orEmpty()
             return ConnectionOwner().apply {
@@ -163,6 +249,7 @@ class SingBoxEngine(
         override fun getInterfaces(): NetworkInterfaceIterator = networkInterfaces()
 
         override fun underNetworkExtension(): Boolean = false
+        override fun underAppStore(): Boolean = false
         override fun includeAllNetworks(): Boolean = false
 
         override fun readWIFIState(): WIFIState? = null
@@ -265,10 +352,12 @@ class SingBoxEngine(
             .filter { it != self }
         if (allowed.isNotEmpty()) {
             allowed.forEach { pkg -> runCatching { builder.addAllowedApplication(pkg) } }
+            guard = FlowGuard.allowing(service, allowed)
             return
         }
         val disallowed = (exclude + (if (userExclude) settings.perAppPackages else emptySet()) + self).distinct()
         disallowed.forEach { pkg -> runCatching { builder.addDisallowedApplication(pkg) } }
+        guard = FlowGuard.denying(service, disallowed)
     }
 
     private fun startInterfaceMonitor(listener: InterfaceUpdateListener) {
@@ -287,9 +376,12 @@ class SingBoxEngine(
             }
         }
 
-        cm.registerDefaultNetworkCallback(callback)
-        networkCallback = callback
-        cm.activeNetwork?.let { report(cm, it, listener) }
+        cm.activeNetwork
+            ?.takeIf { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == false }
+            ?.let { report(cm, it, listener) }
+        UnderlyingNetwork.watch(service, callback)
+            .onSuccess { networkCallback = callback }
+            .onFailure { Log.w(TAG, "network watch unavailable", it) }
     }
 
     private fun report(cm: ConnectivityManager, network: Network, listener: InterfaceUpdateListener) {
@@ -304,7 +396,7 @@ class SingBoxEngine(
     private fun stopInterfaceMonitor() {
         val callback = networkCallback ?: return
         networkCallback = null
-        runCatching { service.getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(callback) }
+        UnderlyingNetwork.unwatch(service, callback)
     }
 
     @Suppress("DEPRECATION")
@@ -407,6 +499,16 @@ class SingBoxEngine(
 
     companion object {
         private const val TAG = "SingBoxEngine"
+
+        @Volatile private var running: SingBoxEngine? = null
+
+        @Volatile private var watchingConnections = false
+
+        fun watchConnections(active: Boolean) {
+            watchingConnections = active
+            val engine = running ?: return
+            if (active) engine.startConnections() else engine.stopConnections()
+        }
 
         private const val IFF_UP = 0x1
         private const val IFF_BROADCAST = 0x2

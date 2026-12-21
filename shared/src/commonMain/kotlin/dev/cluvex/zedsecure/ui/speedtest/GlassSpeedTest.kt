@@ -45,6 +45,7 @@ import dev.cluvex.zedsecure.data.net.SpeedGrade
 import dev.cluvex.zedsecure.data.net.SpeedTestEngine
 import dev.cluvex.zedsecure.data.net.SpeedTestPhase
 import dev.cluvex.zedsecure.data.net.SpeedTestState
+import dev.cluvex.zedsecure.platform.fmtLatin
 import dev.cluvex.zedsecure.shared.resources.Res
 import dev.cluvex.zedsecure.shared.resources.*
 import dev.cluvex.zedsecure.ui.format.ltrIsolate
@@ -63,17 +64,16 @@ import dev.cluvex.zedsecure.ui.glass.glassModule
 import dev.cluvex.zedsecure.ui.glass.glassPress
 import dev.cluvex.zedsecure.ui.platform.appVerticalScroll
 import org.jetbrains.compose.resources.stringResource
-import java.util.Locale
 import kotlin.math.log10
 import kotlin.math.roundToInt
 
 private fun glassMbps(value: Double): String = when {
     value >= 100 -> value.roundToInt().toString()
-    value >= 10 -> String.format(Locale.US, "%.1f", value)
-    else -> String.format(Locale.US, "%.2f", value)
+    value >= 10 -> "%.1f".fmtLatin(value)
+    else -> "%.2f".fmtLatin(value)
 }
 
-private fun glassMs(value: Double?): String = value?.let { String.format(Locale.US, "%.1f ms", it) } ?: "—"
+private fun glassMs(value: Double?): String = value?.let { "%.1f ms".fmtLatin(it) } ?: "—"
 
 @Composable
 internal fun GlassSpeedTestLayout(
@@ -158,7 +158,7 @@ internal fun GlassSpeedTestLayout(
         ActionButton(st, onStart, onStop)
         GlassFooter(
             if (st.bytesUsed > 0) {
-                stringResource(Res.string.speedtest_data_used, String.format(Locale.US, "%.1f", st.bytesUsed / 1_000_000.0)) +
+                stringResource(Res.string.speedtest_data_used, "%.1f".fmtLatin(st.bytesUsed / 1_000_000.0)) +
                     " · " + ltrIsolate("${st.elapsedMs / 1000} s")
             } else {
                 stringResource(Res.string.speedtest_data_full)
@@ -284,7 +284,7 @@ private fun Gauge(st: SpeedTestState) {
                 )
                 Text(
                     ltrIsolate(if (pinging) shown.roundToInt().toString() else glassMbps(shown.toDouble())),
-                    style = GlassType.largeTitle().copy(fontSize = 54.sp, lineHeight = 60.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-1.5).sp),
+                    style = GlassType.largeTitle().copy(fontSize = 54.sp, lineHeight = 60.sp, fontWeight = FontWeight.SemiBold, letterSpacing = if (Glass.latin) (-1.5).sp else 0.sp),
                     color = c.label,
                     maxLines = 1,
                     softWrap = false,
@@ -379,7 +379,7 @@ private fun ResultTile(label: String, icon: ImageVector, mbps: Double?, color: C
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             Text(
                 ltrIsolate(mbps?.let(::glassMbps) ?: "—"),
-                style = GlassType.largeTitle().copy(fontSize = 30.sp, lineHeight = 34.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.5).sp),
+                style = GlassType.largeTitle().copy(fontSize = 30.sp, lineHeight = 34.sp, fontWeight = FontWeight.SemiBold, letterSpacing = if (Glass.latin) (-0.5).sp else 0.sp),
                 color = c.label,
                 maxLines = 1,
             )

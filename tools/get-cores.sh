@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-TARGET="${1:?android, linux, linux-arm64, windows, windows-arm64, macos-arm64 or macos-x86_64}"
+TARGET="${1:?android, ios, linux, linux-arm64, windows, windows-arm64, macos-arm64 or macos-x86_64}"
 CACHE="${CORES_CACHE:-$ROOT/build/cores}"
 
 digest() {
@@ -25,11 +25,40 @@ fetch() {
   printf '%s\n' "$dir/$asset"
 }
 
+fetch_geo() {
+  local asset=$1 repo tag dir base want
+  read -r repo tag < <(awk '$1 == "geo" { print $2, $3 }' "$ROOT/tools/cores.txt")
+  [ -n "${tag:-}" ] || { echo "geo is not in tools/cores.txt" >&2; exit 1; }
+  dir="$CACHE/$repo/$tag"
+  base="https://github.com/$repo/releases/download/$tag"
+  mkdir -p "$dir"
+  [ -s "$dir/$asset.sha256sum" ] || curl -fsSL --retry 3 -o "$dir/$asset.sha256sum" "$base/$asset.sha256sum"
+  want=$(awk '{ print $1; exit }' "$dir/$asset.sha256sum")
+  [ -n "$want" ] || { echo "$asset has no checksum in $repo $tag" >&2; exit 1; }
+  if [ ! -s "$dir/$asset" ] || [ "$(digest "$dir/$asset")" != "$want" ]; then
+    curl -fsSL --retry 3 -o "$dir/$asset" "$base/$asset"
+    [ "$(digest "$dir/$asset")" = "$want" ] || { echo "$asset from $repo $tag does not match its checksum" >&2; exit 1; }
+  fi
+  printf '%s\n' "$dir/$asset"
+}
+
+pinned() {
+  awk -v n="$1" '$1 == n { found = 1 } END { exit !found }' "$ROOT/tools/cores.txt"
+}
+
+extract() {
+  if command -v unzip >/dev/null 2>&1; then
+    unzip -q -o "$1" -d "$2"
+  else
+    "$(cygpath -S)/tar.exe" -xf "$1" -C "$2"
+  fi
+}
+
 unpack() {
   local zip=$1 dest=$2
   rm -rf "$dest"
   mkdir -p "$dest"
-  unzip -q -o "$zip" -d "$dest"
+  extract "$zip" "$dest"
 }
 
 tor_tree() {
@@ -46,6 +75,14 @@ pick() {
 }
 
 case "$TARGET" in
+  ios)
+    dest="$ROOT/ios/Frameworks"
+    mkdir -p "$dest"
+    for fw in Zedcore Tor HevSocks5Tunnel Aether ZedScan; do
+      rm -rf "$dest/$fw.xcframework"
+      extract "$(fetch ios "$fw.xcframework.zip")" "$dest"
+    done
+    ;;
   android)
     jni="$ROOT/app/src/main/jniLibs"
     # Optional second argument: which ABIs to fetch, e.g. "arm64-v8a".
@@ -55,8 +92,11 @@ case "$TARGET" in
     for abi in $abis; do
       mkdir -p "$jni/$abi"
       for core in tor snispoof hev zedscan openconnect; do
-        unzip -q -o "$(fetch "$core" "$core-android-$abi.zip")" -d "$jni/$abi"
+        extract "$(fetch "$core" "$core-android-$abi.zip")" "$jni/$abi"
       done
+      if pinned aether; then
+        extract "$(fetch aether "aether-android-$abi.zip")" "$jni/$abi"
+      fi
     done
     unpack "$(fetch zeptun zeptun-android-jniLibs.zip)" "$CACHE/zeptun-android"
     cp -r "$CACHE/zeptun-android/jniLibs/." "$jni/"
@@ -64,6 +104,11 @@ case "$TARGET" in
       case " $abis " in *" $abi "*) ;; *) rm -rf "$jni/$abi" ;; esac
     done
     find "$jni" -name '*.so' -exec chmod +x {} +
+    mkdir -p "$ROOT/app/geo"
+    for dat in geoip.dat geosite.dat; do
+      cp "$(fetch_geo "$dat")" "$ROOT/app/geo/$dat"
+    done
+    awk '$1 == "geo" { print $2 }' "$ROOT/tools/cores.txt" > "$ROOT/app/geo/geo.source"
     ;;
   linux|linux-x86_64|linux-arm64)
     if [ "$TARGET" = linux-arm64 ]; then a=-arm64; cronet=libcronet-linux-arm64.so; else a=; cronet=libcronet.so; fi
@@ -78,6 +123,10 @@ case "$TARGET" in
     cp "$(fetch psiphon "psiphon-linux$a")" "$bin/psiphon"
     tor_tree "$(fetch tor "tor-linux$a.zip")" "$bin/tor"
     chmod +x "$bin/xray" "$bin/hev-socks5-tunnel" "$bin/zeddns" "$bin/masterdns" "$bin/psiphon"
+    if pinned aether; then
+      cp "$(fetch aether "aether-linux$a")" "$bin/aether"
+      chmod +x "$bin/aether"
+    fi
     ;;
   windows|windows-x86_64|windows-arm64)
     bin="$ROOT/desktop/src/main/resources/bin/windows"
@@ -102,6 +151,9 @@ case "$TARGET" in
     cp "$(fetch psiphon "psiphon-windows$a.exe")" "$bin/psiphon.exe"
     unpack "$(fetch openconnect openconnect-windows.zip)" "$bin/openconnect"
     tor_tree "$(fetch tor tor-windows.zip)" "$bin/tor"
+    if pinned aether; then
+      cp "$(fetch aether "aether-windows$a.exe")" "$bin/aether.exe"
+    fi
     ;;
   macos-arm64|macos-x86_64)
     arch=${TARGET#macos-}
@@ -116,6 +168,10 @@ case "$TARGET" in
     cp "$(fetch zedscan "libzedscan-macos-$arch.dylib")" "$bin/libzedscan.dylib"
     tor_tree "$(fetch tor "tor-macos-$arch.zip")" "$bin/tor"
     chmod +x "$bin/xray" "$bin/zeptun" "$bin/zeddns" "$bin/masterdns" "$bin/psiphon" "$bin/hev-socks5-tunnel"
+    if pinned aether; then
+      cp "$(fetch aether "aether-macos-$arch")" "$bin/aether"
+      chmod +x "$bin/aether"
+    fi
     ;;
   *)
     echo "unknown target $TARGET" >&2

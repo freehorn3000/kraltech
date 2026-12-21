@@ -8,7 +8,7 @@ enum class ColorStyle { ZedSecure, TonalSpot, Vibrant, Expressive, Rainbow, Frui
 
 enum class ColorContrast(val level: Double) { Standard(0.0), Medium(0.5), High(1.0) }
 
-enum class AppDesign { Bento, Pixel, Old, Glass }
+enum class AppDesign { Bento, Pixel, Old, Glass, Noir }
 
 enum class ScreenTransition {
     Fade,
@@ -211,9 +211,20 @@ enum class VpnInterfaceAddress(
 }
 
 enum class GeoFilesSource(val repo: String) {
+    FDeghy("FDeghy/Iran-v2ray-rules"),
     Loyalsoldier("Loyalsoldier/v2ray-rules-dat"),
     Runetfreedom("runetfreedom/russia-v2ray-rules-dat"),
-    Chocolate4U("Chocolate4U/Iran-v2ray-rules"),
+    ;
+
+    val owner: String get() = repo.substringBefore('/')
+
+    companion object {
+        fun forCountry(code: String?): GeoFilesSource = when (code?.trim()?.uppercase()) {
+            "CN" -> Loyalsoldier
+            "RU" -> Runetfreedom
+            else -> FDeghy
+        }
+    }
 }
 
 @Serializable
@@ -253,6 +264,7 @@ data class AppSettings(
 
     val bento: BentoPrefs = BentoPrefs(),
     val glass: GlassPrefs = GlassPrefs(),
+    val noir: NoirPrefs = NoirPrefs(),
 
     val connectButtonStyle: ConnectButtonStyle = ConnectButtonStyle.Hero,
 
@@ -305,7 +317,9 @@ data class AppSettings(
     val speedFabAtEnd: Boolean = true,
     val speedFabY: Float = 0.45f,
 
+    @kotlinx.serialization.SerialName("checkedOriginCode")
     val verifiedOriginCode: String = "",
+    @kotlinx.serialization.SerialName("checkedOriginLabel")
     val verifiedOriginLabel: String = "",
 
     val runMode: RunMode = RunMode.Vpn,
@@ -401,8 +415,6 @@ data class AppSettings(
 
     val singBoxStrictRoute: Boolean = false,
 
-    val singBoxEndpointIndependentNat: Boolean = false,
-
     val singBoxStoreCache: Boolean = true,
 
     val singBoxNtpEnabled: Boolean = false,
@@ -425,6 +437,8 @@ data class AppSettings(
     val autoSelectExcludedCountries: List<String> = emptyList(),
 
     val autoConnectOnBoot: Boolean = false,
+
+    val startInTray: Boolean = false,
     val delayTestUrl: String = "https://www.gstatic.com/generate_204",
     val realPingConcurrency: Int = 16,
     val ipApiUrl: String = "https://api.ip.sb/geoip",
@@ -439,7 +453,8 @@ data class AppSettings(
     val ratePromptLastShownMs: Long = 0L,
     val rateNeverAsk: Boolean = false,
 
-    val geoFilesSource: GeoFilesSource = GeoFilesSource.Chocolate4U,
+    val geoFilesSource: GeoFilesSource = GeoFilesSource.FDeghy,
+    val geoSourceMatched: Boolean = false,
 
     val autoUpdateSubscriptions: Boolean = true,
     val subscriptionUpdateIntervalHours: Int = 24,

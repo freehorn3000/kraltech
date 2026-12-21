@@ -8,6 +8,7 @@ import dev.cluvex.zedsecure.data.net.GeoPreference
 import dev.cluvex.zedsecure.data.net.NetworkInfo
 import dev.cluvex.zedsecure.data.net.NetworkInfoRepository
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -18,6 +19,17 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 enum class InfoFocus { Ping, Place }
+
+internal class ServerFlag(val country: String?, val locating: Boolean) {
+    val shown: Boolean get() = locating || country != null
+}
+
+internal fun serverFlagOf(info: NetworkInfo, serverCountry: String?, showExit: Boolean): ServerFlag =
+    if (showExit) {
+        ServerFlag(info.countryCode, locating = info.countryCode == null && (info.loading || info.placeLoading))
+    } else {
+        ServerFlag(serverCountry, locating = false)
+    }
 
 class HomeViewModel(
     private val repository: NetworkInfoRepository = NetworkInfoRepository(),
@@ -73,11 +85,12 @@ class HomeViewModel(
         }
     }
 
-    fun refresh(settleDelayMs: Long = 0L, force: Boolean = false) {
+    fun refresh(settleDelayMs: Long = 0L, force: Boolean = false, exitKey: String? = _info.value.exitKey) {
         job?.cancel()
         pingJob?.cancel()
         placeJob?.cancel()
-        _info.value = _info.value.copy(
+        val held = _info.value.takeIf { it.exitKey == exitKey } ?: NetworkInfo(exitKey = exitKey)
+        _info.value = held.copy(
             loading = true,
             pingLoading = true,
             placeLoading = true,
@@ -87,7 +100,12 @@ class HomeViewModel(
         job = viewModelScope.launch {
             if (settleDelayMs > 0) delay(settleDelayMs)
 
-            val health = async(Dispatchers.IO) { repository.health(preferredDelayUrl) }
+            val health = async(Dispatchers.IO) {
+                repository.health(preferredDelayUrl).takeIf { it.ok } ?: run {
+                    delay(HEALTH_RETRY_MS)
+                    repository.health(preferredDelayUrl)
+                }
+            }
             val ping = async(Dispatchers.IO) { health.await().ms.takeIf { it > 0 }?.toInt() }
             val info = async(Dispatchers.IO) {
                 var r = repository.fetchInfo(preferredIpApiUrl, force)
@@ -111,6 +129,7 @@ class HomeViewModel(
                 placeLoading = false,
                 pingMs = ping.await() ?: resolved.pingMs,
                 fault = if (h.ok) null else faultOf(h.error),
+                exitKey = exitKey,
             )
         }
     }
@@ -152,5 +171,6 @@ class HomeViewModel(
 
     private companion object {
         const val RETRY_DELAY_MS = 1_200L
+        const val HEALTH_RETRY_MS = 3_000L
     }
 }

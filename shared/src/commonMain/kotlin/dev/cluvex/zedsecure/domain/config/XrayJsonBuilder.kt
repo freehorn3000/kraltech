@@ -70,13 +70,13 @@ object XrayJsonBuilder {
 
     private val ALLOWED_VLESS_FLOWS = setOf("xtls-rprx-vision", "xtls-rprx-vision-udp443")
 
-    const val WARP_MASQUE_SNI = "consumer-masque.cloudflareclient.com"
 
     private val MASQUE_TYPED_KEYS = setOf("host", "path", "user", "pass", "headers", "warp")
 
     private val BUILTIN_OUTBOUND_TAGS = setOf("proxy", "direct", "block")
 
     const val CHAIN_OUT_TAG = "chain-out"
+    private const val FRAGMENT_TAG = "fragment"
 
     private const val TAG_DNS_MODULE = "dns-module"
     private const val TAG_DOMESTIC_DNS = "domestic-dns"
@@ -171,7 +171,60 @@ object XrayJsonBuilder {
     data class EngineFront(
         val port: Int,
         val onion: Boolean = false,
+        val udp: Boolean = false,
+        val egress: EngineEgress? = null,
     )
+
+    data class EngineEgress(
+        val port: Int,
+        val user: String,
+        val pass: String,
+        val finalMask: String = "",
+        val tcpUserTimeout: Int = 0,
+    ) {
+        val upstream: String get() = "socks5h://$user:$pass@127.0.0.1:$port"
+    }
+
+    fun aetherEgress(port: Int, profile: AetherProfile): EngineEgress = EngineEgress(
+        port = port,
+        user = "a" + dev.cluvex.zedsecure.platform.secureRandomToken(11),
+        pass = dev.cluvex.zedsecure.platform.secureRandomToken(24),
+        finalMask = profile.finalMask,
+        tcpUserTimeout = profile.tcpUserTimeout.takeIf { profile.connectsOverTcp } ?: 0,
+    )
+
+    const val TAG_EGRESS_IN = "aether-egress"
+    const val TAG_EGRESS_OUT = "aether-exit"
+
+    private fun egressInbound(egress: EngineEgress) = buildJsonObject {
+        put("tag", TAG_EGRESS_IN)
+        put("listen", "127.0.0.1")
+        put("port", egress.port)
+        put("protocol", "socks")
+        putJsonObject("settings") {
+            put("auth", "password")
+            putJsonArray("accounts") {
+                addJsonObject {
+                    put("user", egress.user)
+                    put("pass", egress.pass)
+                }
+            }
+            put("udp", true)
+        }
+    }
+
+    private fun egressOutbound(egress: EngineEgress) = buildJsonObject {
+        put("tag", TAG_EGRESS_OUT)
+        put("protocol", "freedom")
+        putJsonObject("settings") { put("domainStrategy", "AsIs") }
+        val mask = runCatching { leanJson.parseToJsonElement(egress.finalMask.trim()) as? JsonObject }.getOrNull()
+        if (mask != null || egress.tcpUserTimeout > 0) {
+            putJsonObject("streamSettings") {
+                mask?.let { put("finalmask", it) }
+                if (egress.tcpUserTimeout > 0) putJsonObject("sockopt") { put("tcpUserTimeout", egress.tcpUserTimeout) }
+            }
+        }
+    }
 
     fun buildEngineFront(
         front: EngineFront,
@@ -266,7 +319,9 @@ object XrayJsonBuilder {
         dialerProxy: String?,
         tuning: SingBoxTuning = SingBoxTuning(),
     ): JsonObject {
-        val parsed = leanJson.parseToJsonElement(Jsonc.strip(SingBoxTuning.apply(SingBoxTuning.dropRejectedTls(fragment), tuning))) as? JsonObject
+        val tuned = SingBoxTuning.apply(SingBoxTuning.dropRejectedTls(fragment), tuning)
+            .let { if (insideTunnel(dialerProxy)) SingBoxTuning.insideTunnel(it) else it }
+        val parsed = leanJson.parseToJsonElement(Jsonc.strip(tuned)) as? JsonObject
             ?: throw IllegalArgumentException("sing-box fragment is not a JSON object")
         return buildJsonObject {
             put("tag", tag)
@@ -276,9 +331,13 @@ object XrayJsonBuilder {
                 if (!carrier.isNullOrBlank()) put("use", carrier)
                 put("viaXray", true)
             }
-            if (dialerProxy != null) {
+            val sockopt = SingBoxTuning.dialSockopt(parsed, carrier)
+            if (dialerProxy != null || sockopt.isNotEmpty()) {
                 putJsonObject("streamSettings") {
-                    putJsonObject("sockopt") { put("dialerProxy", dialerProxy) }
+                    putJsonObject("sockopt") {
+                        sockopt.forEach { (key, value) -> put(key, value) }
+                        if (dialerProxy != null) put("dialerProxy", dialerProxy)
+                    }
                 }
             }
         }
@@ -559,12 +618,10 @@ object XrayJsonBuilder {
             if (!forSpeedtest) {
                 putJsonArray("inbounds") {
                     add(socksInbound(socksPort, options))
+                    options.engineFront?.egress?.let { add(egressInbound(it)) }
                     if (options.appendHttpProxy) add(httpInbound(socksPort + 1, options))
 
-                    usableLanShare(options)?.let { lan ->
-                        add(lanSocksInbound(lan, options))
-                        if (options.appendHttpProxy) add(lanHttpInbound(lan))
-                    }
+                    lanInbounds(options).forEach { add(it) }
                 }
             } else {
                 putJsonArray("inbounds") {}
@@ -590,6 +647,7 @@ object XrayJsonBuilder {
                 }
 
                 options.dialerSocksPort?.let { add(chainOutOutbound(it)) }
+                options.engineFront?.egress?.let { add(egressOutbound(it)) }
             }
             val geo = options.geoAssetsAvailable
 
@@ -601,6 +659,14 @@ object XrayJsonBuilder {
                 put("domainStrategy", options.domainStrategy)
                 putJsonArray("rules") {
                     if (forSpeedtest) return@putJsonArray
+
+                    if (options.engineFront?.egress != null) {
+                        addJsonObject {
+                            put("type", "field")
+                            putJsonArray("inboundTag") { add(TAG_EGRESS_IN) }
+                            put("outboundTag", TAG_EGRESS_OUT)
+                        }
+                    }
 
                     if (options.tunTraffic && !options.carrier) tunNoiseRules(TAG_SOCKS_IN).forEach { add(it) }
 
@@ -681,7 +747,7 @@ object XrayJsonBuilder {
                         }
                     }
 
-                    if (options.engineFront != null) {
+                    if (options.engineFront != null && !options.engineFront.udp) {
                         addJsonObject {
                             put("type", "field")
                             put("network", "udp")
@@ -774,11 +840,20 @@ object XrayJsonBuilder {
         val password: String,
         val udp: Boolean,
         val auth: Boolean = true,
-    )
+        val http: Boolean = false,
+    ) {
+        val isUsable: Boolean
+            get() = (!auth || username.isNotBlank() && password.isNotBlank()) &&
+                port in 1..65534 && !LocalPorts.isInternal(port) && !LocalPorts.isInternal(port + 1)
+    }
 
-    private fun usableLanShare(options: BuildOptions): LanShare? = options.lan?.takeIf {
-        (!it.auth || it.username.isNotBlank() && it.password.isNotBlank()) &&
-            it.port in 1..65534 && !LocalPorts.isInternal(it.port) && !LocalPorts.isInternal(it.port + 1)
+    private fun lanInbounds(options: BuildOptions, taken: JsonElement? = null): List<JsonObject> {
+        val lan = options.lan?.takeIf { it.isUsable } ?: return emptyList()
+        val ports = (taken as? JsonArray).orEmpty().mapNotNull { ((it as? JsonObject)?.get("port") as? JsonPrimitive)?.content?.trim() }
+        return buildList {
+            if (lan.port.toString() !in ports) add(lanSocksInbound(lan, options))
+            if (options.appendHttpProxy && (lan.port + 1).toString() !in ports) add(lanHttpInbound(lan))
+        }
     }
 
     fun tunNoiseRules(inboundTag: String): List<JsonObject> = listOf(
@@ -843,7 +918,7 @@ object XrayJsonBuilder {
         val hostHeader = s.transport.host?.split(",")?.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }
         val sni = s.tls.sni?.trim()?.takeIf { it.isNotEmpty() }
         val nameIsExplicit = when {
-            s.protocol == Protocol.HYSTERIA || s.protocol == Protocol.MASQUE -> sni != null || s.isWarp
+            s.protocol == Protocol.HYSTERIA || s.protocol == Protocol.MASQUE -> sni != null
             s.protocol.isWireguardFamily -> true
             else -> when (s.tls.security.lowercase()) {
                 "tls" -> sni != null || hostHeader != null
@@ -1089,8 +1164,10 @@ object XrayJsonBuilder {
         forSpeedtest: Boolean = false,
 
         geoAssetsAvailable: Boolean = true,
+
+        options: BuildOptions = BuildOptions(),
     ): String {
-        val root = leanJson.parseToJsonElement(Jsonc.strip(rawJson)) as JsonObject
+        val root = ImportedListeners.xray(leanJson.parseToJsonElement(Jsonc.strip(rawJson)) as JsonObject)
 
         val patched = buildJsonObject {
             root.forEach { (k, v) ->
@@ -1114,6 +1191,7 @@ object XrayJsonBuilder {
                             }
                         }
                         if (!rewroteSocks) add(socksInbound(socksPort))
+                        lanInbounds(options, taken = v).forEach { add(it) }
                     }
 
                     "outbounds" -> putJsonArray("outbounds") {
@@ -1131,13 +1209,17 @@ object XrayJsonBuilder {
                     "dns", "fakedns" -> if (!forSpeedtest) put(k, v)
                     "policy" -> if (!forSpeedtest) put("policy", withStatsPolicy(v as? JsonObject))
                     "stats" -> Unit
+                    "api", "metrics" -> if (!forSpeedtest) put(k, v)
 
                     "log" -> put("log", quietAccessLog(v))
                     else -> put(k, v)
                 }
             }
             if (!forSpeedtest && root["inbounds"] == null) {
-                putJsonArray("inbounds") { add(socksInbound(socksPort)) }
+                putJsonArray("inbounds") {
+                    add(socksInbound(socksPort))
+                    lanInbounds(options).forEach { add(it) }
+                }
             }
             if (forSpeedtest && root["inbounds"] == null) {
                 putJsonArray("inbounds") {}
@@ -1420,7 +1502,9 @@ object XrayJsonBuilder {
     private fun directOutbound() = buildJsonObject {
         put("tag", "direct")
         put("protocol", "freedom")
-        putJsonObject("settings") { put("domainStrategy", "UseIP") }
+        putJsonObject("streamSettings") {
+            putJsonObject("sockopt") { put("domainStrategy", "UseIP") }
+        }
     }
 
     private fun blockOutbound() = buildJsonObject {
@@ -1546,7 +1630,8 @@ private fun statsPolicy(slowUpstream: Boolean = false) = buildJsonObject {
                         val addresses = s.localAddresses.ifEmpty { listOf("172.16.0.2/32") }
                         addresses.forEach { add(it) }
                     }
-                    put("mtu", s.wireguardMtu ?: DEFAULT_WIREGUARD_MTU)
+                    val mtu = s.wireguardMtu ?: DEFAULT_WIREGUARD_MTU
+                    put("mtu", if (insideTunnel(dialerProxy)) minOf(mtu, DEFAULT_WIREGUARD_MTU) else mtu)
 
                     s.reserved
                         ?.takeIf { it.isNotBlank() }
@@ -1684,7 +1769,7 @@ private fun statsPolicy(slowUpstream: Boolean = false) = buildJsonObject {
         val alpn = s.tls.alpn?.split(",")?.map(String::trim)?.filter(String::isNotEmpty)
             ?.firstOrNull { it == "h3" || it == "h2" } ?: "h3"
         val sni = s.tls.sni?.takeIf { it.isNotBlank() }
-            ?: if (s.isWarp) WARP_MASQUE_SNI else s.transport.host?.takeIf { it.isNotBlank() }
+            ?: s.transport.host?.takeIf { it.isNotBlank() }
         put("tlsSettings", tlsSettingsOf(s, sni, options, alpnOverride = listOf(alpn), fingerprint = alpn == "h2"))
         putJsonObject("masqueSettings") {
             (runCatching { Json.parseToJsonElement(s.transport.xhttpExtra.orEmpty()) }.getOrNull() as? JsonObject)
@@ -1692,16 +1777,8 @@ private fun statsPolicy(slowUpstream: Boolean = false) = buildJsonObject {
             s.transport.host?.takeIf { it.isNotBlank() }?.let { put("host", it) }
             s.transport.path?.takeIf { it.isNotBlank() }?.let { put("path", it) }
             masqueHeaders(s.transport.headers)?.let { put("headers", it) }
-            if (s.isWarp) {
-                putJsonObject("warp") {
-                    put("privateKey", s.secretKey.trim())
-                    if (s.peerPublicKey.isNotBlank()) put("publicKey", s.peerPublicKey.trim())
-                    putJsonArray("address") { s.localAddresses.forEach { add(it.trim()) } }
-                }
-            } else {
-                if (s.username.isNotBlank()) put("user", s.username)
-                if (s.userId.isNotBlank()) put("pass", s.userId)
-            }
+            if (s.username.isNotBlank()) put("user", s.username)
+            if (s.userId.isNotBlank()) put("pass", s.userId)
         }
         putSockopt(s, options, dialerProxy)
     }
@@ -1831,10 +1908,7 @@ private fun statsPolicy(slowUpstream: Boolean = false) = buildJsonObject {
             }
             "ws", "websocket" -> putJsonObject("wsSettings") {
                 put("path", path)
-                if (hostHeader != null) {
-                    put("host", hostHeader)
-                    putJsonObject("headers") { put("Host", hostHeader) }
-                }
+                if (hostHeader != null) put("host", hostHeader)
             }
             "httpupgrade" -> putJsonObject("httpupgradeSettings") {
                 put("path", path)
@@ -2006,9 +2080,11 @@ private fun statsPolicy(slowUpstream: Boolean = false) = buildJsonObject {
     private fun kotlinx.serialization.json.JsonElement.jsonPrimitiveOrNull(): JsonPrimitive? =
         this as? JsonPrimitive
 
+    private fun insideTunnel(dialerProxy: String?): Boolean = dialerProxy != null && dialerProxy != FRAGMENT_TAG
+
     private fun entryDialer(options: BuildOptions): String? = when {
         options.dialerSocksPort != null -> CHAIN_OUT_TAG
-        options.fragmentEnabled -> "fragment"
+        options.fragmentEnabled -> FRAGMENT_TAG
         else -> null
     }
 
@@ -2036,7 +2112,6 @@ private fun statsPolicy(slowUpstream: Boolean = false) = buildJsonObject {
 
                 if (options.fragmentMaxSplit > 0) put("maxSplit", options.fragmentMaxSplit)
             }
-            put("domainStrategy", "AsIs")
         }
     }
 }

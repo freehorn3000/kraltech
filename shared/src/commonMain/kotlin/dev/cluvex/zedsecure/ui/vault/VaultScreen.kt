@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.sp
 import androidx.graphics.shapes.RoundedPolygon
+import dev.cluvex.zedsecure.platform.currentTimeMillis
 import dev.cluvex.zedsecure.ui.bento.Bento
 import dev.cluvex.zedsecure.ui.bento.BentoCard
 import dev.cluvex.zedsecure.ui.bento.BentoTone
@@ -206,6 +207,7 @@ private fun VaultActions(onCreate: () -> Unit, onImport: () -> Unit) {
     val create = stringResource(Res.string.vault_create)
     val import = stringResource(Res.string.vault_import)
     when {
+        dev.cluvex.zedsecure.ui.noir.Noir.active -> dev.cluvex.zedsecure.ui.noir.NoirToolsVaultActions(create, import, onCreate, onImport)
         Glass.active -> Column(
             Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -300,18 +302,27 @@ private fun BentoActionTile(
 
 @Composable
 private fun VaultRowTrailing(active: Boolean, onDelete: () -> Unit) {
-    val accent = if (Glass.active) Glass.colors.tint else MaterialTheme.colorScheme.primary
-    val danger = if (Glass.active) Glass.colors.red else MaterialTheme.colorScheme.error
+    val noir = dev.cluvex.zedsecure.ui.noir.Noir.active
+    val accent = when {
+        noir -> dev.cluvex.zedsecure.ui.noir.Noir.colors.accent
+        Glass.active -> Glass.colors.tint
+        else -> MaterialTheme.colorScheme.primary
+    }
+    val danger = when {
+        noir -> dev.cluvex.zedsecure.ui.noir.Noir.colors.bad
+        Glass.active -> Glass.colors.red
+        else -> MaterialTheme.colorScheme.error
+    }
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (active) {
-            if (Glass.active) {
+            if (Glass.active || noir) {
                 Icon(GlassIcons.CheckCircle, contentDescription = stringResource(Res.string.config_active), tint = accent, modifier = Modifier.size(20.dp))
             } else {
                 Icon(painterResource(Res.drawable.ic_check_circle), contentDescription = stringResource(Res.string.config_active), tint = accent, modifier = Modifier.size(20.dp))
             }
         }
         IconButton(onClick = onDelete) {
-            if (Glass.active) {
+            if (Glass.active || noir) {
                 Icon(GlassIcons.Trash, contentDescription = stringResource(Res.string.action_delete), tint = danger, modifier = Modifier.size(20.dp))
             } else {
                 Icon(painterResource(Res.drawable.ic_delete), contentDescription = stringResource(Res.string.action_delete), tint = danger.copy(alpha = 0.85f))
@@ -325,6 +336,7 @@ private fun VaultEmpty() {
     val title = stringResource(Res.string.vault_empty_title)
     val body = stringResource(Res.string.vault_empty_body)
     when {
+        dev.cluvex.zedsecure.ui.noir.Noir.active -> dev.cluvex.zedsecure.ui.noir.NoirToolsVaultEmpty(title, body)
         Glass.active -> {
             val c = Glass.colors
             Column(
@@ -413,7 +425,7 @@ private fun CreateLockedSheet(
     var passwordVisible by remember { mutableStateOf(false) }
     var expiryDays by remember { mutableStateOf("0") }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberAppSheetState()) {
+    VaultSheet(onDismiss) {
         Column(
             Modifier
                 .fillMaxWidth()
@@ -541,7 +553,7 @@ private fun CreateLockedSheet(
                     val chosen = sources.filter { it.id in selected }
                     val days = expiryDays.toIntOrNull() ?: 0
                     val expiresAt = if (days > 0) {
-                        System.currentTimeMillis() + days * 86_400_000L
+                        currentTimeMillis() + days * 86_400_000L
                     } else {
                         null
                     }
@@ -569,6 +581,19 @@ private fun CreateLockedSheet(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun VaultSheet(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    if (dev.cluvex.zedsecure.ui.noir.Noir.active) {
+        dev.cluvex.zedsecure.ui.noir.NoirSheet(onDismiss = onDismiss, sheetState = rememberAppSheetState(), scrollable = false) {
+            content()
+        }
+    } else {
+        ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberAppSheetState()) {
+            content()
         }
     }
 }

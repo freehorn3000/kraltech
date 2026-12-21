@@ -75,15 +75,14 @@ private fun style(
     lineHeightStyle = lineHeightStyle,
 )
 
-private fun TextStyle.emphasized(): TextStyle {
+private fun TextStyle.emphasized(tighten: Boolean): TextStyle {
     val heavier = when (fontWeight) {
         FontWeight.Normal -> FontWeight.Medium
         FontWeight.Medium -> FontWeight.SemiBold
         FontWeight.SemiBold -> FontWeight.Bold
         else -> FontWeight.Bold
     }
-    val tighter = (letterSpacing.value - 0.2f).sp
-    return copy(fontWeight = heavier, letterSpacing = tighter)
+    return copy(fontWeight = heavier, letterSpacing = if (tighten) (letterSpacing.value - 0.2f).sp else letterSpacing)
 }
 
 private fun expressiveTypography(
@@ -102,6 +101,7 @@ private fun expressiveTypography(
     labelLarge: TextStyle,
     labelMedium: TextStyle,
     labelSmall: TextStyle,
+    tighten: Boolean = true,
 ) = Typography(
     displayLarge = displayLarge,
     displayMedium = displayMedium,
@@ -119,21 +119,21 @@ private fun expressiveTypography(
     labelMedium = labelMedium,
     labelSmall = labelSmall,
 
-    displayLargeEmphasized = displayLarge.emphasized(),
-    displayMediumEmphasized = displayMedium.emphasized(),
-    displaySmallEmphasized = displaySmall.emphasized(),
-    headlineLargeEmphasized = headlineLarge.emphasized(),
-    headlineMediumEmphasized = headlineMedium.emphasized(),
-    headlineSmallEmphasized = headlineSmall.emphasized(),
-    titleLargeEmphasized = titleLarge.emphasized(),
-    titleMediumEmphasized = titleMedium.emphasized(),
-    titleSmallEmphasized = titleSmall.emphasized(),
-    bodyLargeEmphasized = bodyLarge.emphasized(),
-    bodyMediumEmphasized = bodyMedium.emphasized(),
-    bodySmallEmphasized = bodySmall.emphasized(),
-    labelLargeEmphasized = labelLarge.emphasized(),
-    labelMediumEmphasized = labelMedium.emphasized(),
-    labelSmallEmphasized = labelSmall.emphasized(),
+    displayLargeEmphasized = displayLarge.emphasized(tighten),
+    displayMediumEmphasized = displayMedium.emphasized(tighten),
+    displaySmallEmphasized = displaySmall.emphasized(tighten),
+    headlineLargeEmphasized = headlineLarge.emphasized(tighten),
+    headlineMediumEmphasized = headlineMedium.emphasized(tighten),
+    headlineSmallEmphasized = headlineSmall.emphasized(tighten),
+    titleLargeEmphasized = titleLarge.emphasized(tighten),
+    titleMediumEmphasized = titleMedium.emphasized(tighten),
+    titleSmallEmphasized = titleSmall.emphasized(tighten),
+    bodyLargeEmphasized = bodyLarge.emphasized(tighten),
+    bodyMediumEmphasized = bodyMedium.emphasized(tighten),
+    bodySmallEmphasized = bodySmall.emphasized(tighten),
+    labelLargeEmphasized = labelLarge.emphasized(tighten),
+    labelMediumEmphasized = labelMedium.emphasized(tighten),
+    labelSmallEmphasized = labelSmall.emphasized(tighten),
 )
 
 @Composable
@@ -175,6 +175,7 @@ private fun persianTypography(f: FontFamily = estedadFamily()): Typography {
         labelLarge = style(f, FontWeight.SemiBold, 14.sp, 22.sp),
         labelMedium = style(f, FontWeight.Medium, 12.sp, 18.sp),
         labelSmall = style(f, FontWeight.Medium, 11.sp, 18.sp),
+        tighten = false,
     )
 }
 
@@ -195,6 +196,37 @@ fun nunitoFamily() = FontFamily(
 )
 
 @Composable
+fun archivoFamily() = FontFamily(
+    Font(Res.font.archivo_regular, FontWeight.Normal),
+    Font(Res.font.archivo_medium, FontWeight.Medium),
+    Font(Res.font.archivo_semibold, FontWeight.SemiBold),
+    Font(Res.font.archivo_bold, FontWeight.Bold),
+    Font(Res.font.archivo_extrabold, FontWeight.ExtraBold),
+)
+
+@Composable
+fun archivoExpandedFamily() = FontFamily(
+    Font(Res.font.archivo_expanded_bold, FontWeight.Bold),
+    Font(Res.font.archivo_expanded_extrabold, FontWeight.ExtraBold),
+)
+
+@Composable
+fun geistMonoFamily() = FontFamily(
+    Font(Res.font.geistmono_regular, FontWeight.Normal),
+    Font(Res.font.geistmono_medium, FontWeight.Medium),
+    Font(Res.font.geistmono_semibold, FontWeight.SemiBold),
+)
+
+@Composable
+private fun noirTypography(language: String, font: dev.cluvex.zedsecure.domain.model.NoirFont): Typography = when {
+    language == "fa" -> persianTypography(vazirmatnFamily())
+    font == dev.cluvex.zedsecure.domain.model.NoirFont.System -> latinTypography(FontFamily.Default, FontFamily.Default)
+    language == "ru" -> latinTypography()
+    font == dev.cluvex.zedsecure.domain.model.NoirFont.Expanded -> latinTypography(archivoExpandedFamily(), archivoFamily())
+    else -> archivoFamily().let { latinTypography(it, it) }
+}
+
+@Composable
 fun fontFamilyOf(font: UiFont): FontFamily? = when (font) {
     UiFont.Auto -> null
     UiFont.GoogleSans -> googleSansFamily()
@@ -206,7 +238,13 @@ fun fontFamilyOf(font: UiFont): FontFamily? = when (font) {
 }
 
 @Composable
-fun typographyFor(language: String, design: AppDesign = AppDesign.Old, font: UiFont = UiFont.Auto): Typography {
+fun typographyFor(
+    language: String,
+    design: AppDesign = AppDesign.Old,
+    font: UiFont = UiFont.Auto,
+    noirFont: dev.cluvex.zedsecure.domain.model.NoirFont = dev.cluvex.zedsecure.domain.model.NoirFont.Archivo,
+): Typography {
+    if (design == AppDesign.Noir) return noirTypography(language, noirFont)
     fontFamilyOf(font)?.let { family ->
         return if (language == "fa") persianTypography(family) else latinTypography(family, family)
     }

@@ -49,6 +49,7 @@ ref*.png
 /app/libs/*.aar
 /app/libs/*-sources.jar
 /app/src/main/jniLibs/
+/app/geo/
 
 __pycache__/
 *.pyc
@@ -57,3 +58,9 @@ __pycache__/
 /app/src/androidTest/
 /desktop/src/test/
 /shared/src/*Test/
+/ios/Frameworks/
+/ios/Build/
+/ios/Prebuilt/
+/ios/ZedSecure.xcodeproj/
+/ios/Config/Local.xcconfig
+/ios/build/

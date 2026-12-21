@@ -8,6 +8,7 @@ import dev.cluvex.zedsecure.domain.model.AppDesign
 import dev.cluvex.zedsecure.domain.model.AppSettings
 import dev.cluvex.zedsecure.domain.model.BentoPrefs
 import dev.cluvex.zedsecure.domain.model.GlassPrefs
+import dev.cluvex.zedsecure.domain.model.NoirPrefs
 import dev.cluvex.zedsecure.domain.model.DomainStrategy
 import dev.cluvex.zedsecure.domain.model.FragmentPackets
 import dev.cluvex.zedsecure.domain.model.GeoFilesSource
@@ -42,7 +43,7 @@ class SettingsRepository(context: Context) {
     }
 
     private fun read(): AppSettings {
-        val d = AppSettings(useZepTun = true, directDns = "localhost")
+        val d = AppSettings(directDns = "localhost")
         if (!prefs.getBoolean(KEY_ROUTING_DEFAULTS_MIGRATED, false)) {
             val edit = prefs.edit()
             if (prefs.getString("direct_dns", null) == LEGACY_DIRECT_DNS) edit.putString("direct_dns", d.directDns)
@@ -51,6 +52,9 @@ class SettingsRepository(context: Context) {
             }
             if (prefs.getString("tor_rendezvous", null) == LEGACY_RENDEZVOUS) edit.putString("tor_rendezvous", d.torSnowflakeRendezvous)
             edit.putBoolean(KEY_ROUTING_DEFAULTS_MIGRATED, true).apply()
+        }
+        if (!prefs.getBoolean(KEY_HEV_DEFAULT, false)) {
+            prefs.edit().putBoolean("use_zeptun", false).putBoolean(KEY_HEV_DEFAULT, true).apply()
         }
         if (!prefs.getBoolean(KEY_BENTO_INTRO, false)) {
             val edit = prefs.edit()
@@ -117,8 +121,8 @@ class SettingsRepository(context: Context) {
             reduceMotion = prefs.getBoolean("reduce_motion", d.reduceMotion),
             speedFabAtEnd = prefs.getBoolean("speed_fab_at_end", d.speedFabAtEnd),
             speedFabY = prefs.getFloat("speed_fab_y", d.speedFabY),
-            verifiedOriginCode = prefs.str("verified_origin_code", d.verifiedOriginCode),
-            verifiedOriginLabel = prefs.str("verified_origin_label", d.verifiedOriginLabel),
+            verifiedOriginCode = prefs.str("checked_origin_code", d.verifiedOriginCode),
+            verifiedOriginLabel = prefs.str("checked_origin_label", d.verifiedOriginLabel),
 
             runMode = prefs.enum("run_mode", d.runMode),
 
@@ -180,7 +184,6 @@ class SettingsRepository(context: Context) {
             singBoxUdpOverTcp = prefs.getBoolean("sb_uot", d.singBoxUdpOverTcp),
             singBoxTunStack = prefs.enum("sb_stack", d.singBoxTunStack),
             singBoxStrictRoute = prefs.getBoolean("sb_strict_route", d.singBoxStrictRoute),
-            singBoxEndpointIndependentNat = prefs.getBoolean("sb_eim_nat", d.singBoxEndpointIndependentNat),
             singBoxStoreCache = prefs.getBoolean("sb_cache", d.singBoxStoreCache),
             singBoxNtpEnabled = prefs.getBoolean("sb_ntp", d.singBoxNtpEnabled),
             singBoxNtpServer = prefs.getString("sb_ntp_server", d.singBoxNtpServer) ?: d.singBoxNtpServer,
@@ -217,6 +220,7 @@ class SettingsRepository(context: Context) {
             rateNeverAsk = prefs.getBoolean("rate_never_ask", d.rateNeverAsk),
 
             geoFilesSource = prefs.enum("geo_source", d.geoFilesSource),
+            geoSourceMatched = prefs.getBoolean("geo_source_matched", d.geoSourceMatched),
 
             autoUpdateSubscriptions = prefs.getBoolean("auto_sub", d.autoUpdateSubscriptions),
             subscriptionUpdateIntervalHours = prefs.getInt("sub_interval", d.subscriptionUpdateIntervalHours),
@@ -277,6 +281,9 @@ class SettingsRepository(context: Context) {
             glass = prefs.getString("glass_prefs", null)
                 ?.let { runCatching { aiJson.decodeFromString(GlassPrefs.serializer(), it) }.getOrNull() }
                 ?: d.glass,
+            noir = prefs.getString("noir_prefs", null)
+                ?.let { runCatching { aiJson.decodeFromString(NoirPrefs.serializer(), it) }.getOrNull() }
+                ?: d.noir,
             detectServerLocation = prefs.getBoolean("detect_server_location", d.detectServerLocation),
             localProxyAuth = prefs.getBoolean("local_proxy_auth", d.localProxyAuth),
             reconnectOnNetworkChange = prefs.getBoolean("reconnect_on_network_change", d.reconnectOnNetworkChange),
@@ -347,8 +354,8 @@ class SettingsRepository(context: Context) {
             putBoolean("reduce_motion", s.reduceMotion)
             putBoolean("speed_fab_at_end", s.speedFabAtEnd)
             putFloat("speed_fab_y", s.speedFabY)
-            putString("verified_origin_code", s.verifiedOriginCode)
-            putString("verified_origin_label", s.verifiedOriginLabel)
+            putString("checked_origin_code", s.verifiedOriginCode)
+            putString("checked_origin_label", s.verifiedOriginLabel)
 
             remove("real_origin_code")
             remove("real_origin_label")
@@ -413,7 +420,6 @@ class SettingsRepository(context: Context) {
             putBoolean("sb_uot", s.singBoxUdpOverTcp)
             putString("sb_stack", s.singBoxTunStack.name)
             putBoolean("sb_strict_route", s.singBoxStrictRoute)
-            putBoolean("sb_eim_nat", s.singBoxEndpointIndependentNat)
             putBoolean("sb_cache", s.singBoxStoreCache)
             putBoolean("sb_ntp", s.singBoxNtpEnabled)
             putString("sb_ntp_server", s.singBoxNtpServer)
@@ -448,6 +454,7 @@ class SettingsRepository(context: Context) {
             putBoolean("rate_never_ask", s.rateNeverAsk)
 
             putString("geo_source", s.geoFilesSource.name)
+            putBoolean("geo_source_matched", s.geoSourceMatched)
 
             putBoolean("auto_sub", s.autoUpdateSubscriptions)
             putInt("sub_interval", s.subscriptionUpdateIntervalHours)
@@ -504,6 +511,7 @@ class SettingsRepository(context: Context) {
 
             putString("bento_prefs", aiJson.encodeToString(BentoPrefs.serializer(), s.bento))
             putString("glass_prefs", aiJson.encodeToString(GlassPrefs.serializer(), s.glass))
+            putString("noir_prefs", aiJson.encodeToString(NoirPrefs.serializer(), s.noir))
             putBoolean("detect_server_location", s.detectServerLocation)
             putBoolean("local_proxy_auth", s.localProxyAuth)
             putBoolean("reconnect_on_network_change", s.reconnectOnNetworkChange)
@@ -590,6 +598,7 @@ class SettingsRepository(context: Context) {
         private const val KEY_ROUTING_DEFAULTS_MIGRATED = "routing_defaults_migrated"
         private const val KEY_BENTO_INTRO = "bento_design_intro"
         private const val KEY_KILL_SWITCH_HARDENED = "kill_switch_hardened_v1"
+        private const val KEY_HEV_DEFAULT = "hev_default_tun"
         private const val LEGACY_RENDEZVOUS = "amp"
         private const val LEGACY_DIRECT_DNS = "223.5.5.5"
 

@@ -104,6 +104,12 @@ interface Platform {
 
     suspend fun pickFileBytes(): FilePick? = null
 
+    val droppedFiles: kotlinx.coroutines.flow.StateFlow<List<FilePick>> get() = noDrops
+
+    fun takeDroppedFiles(): List<FilePick> = emptyList()
+
+    suspend fun pickProgram(): String? = null
+
     val dnsScanner: dev.cluvex.zedsecure.scan.ScanBackend? get() = null
 
     val rootScanner: dev.cluvex.zedsecure.scan.ScanBackend? get() = null
@@ -111,6 +117,8 @@ interface Platform {
     fun hasRoot(): Boolean = false
 
     val tunnelTester: dev.cluvex.zedsecure.scan.TunnelTester? get() = null
+
+    val aetherTools: dev.cluvex.zedsecure.core.AetherTools? get() = null
 
     fun systemDnsServers(): List<String> = emptyList()
 
@@ -177,6 +185,8 @@ interface AdminAccess {
 }
 
 data class FilePick(val name: String, val bytes: ByteArray)
+
+private val noDrops = kotlinx.coroutines.flow.MutableStateFlow<List<FilePick>>(emptyList())
 
 data class InstalledApp(
     val packageName: String,

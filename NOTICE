@@ -40,6 +40,8 @@ hev-socks5-tunnel
 -----------------
 Source: https://github.com/heiher/hev-socks5-tunnel
 License: MIT
+The Android library is built from 2.18.0 with patches/hev-flow-guard.patch from
+https://github.com/CluvexStudio/ZedSecure-Cores, which asks the app before it opens a connection.
 
 zeptun
 ------
@@ -109,6 +111,17 @@ Xray-core patches
 -----------------
 Our patched fork: https://github.com/CluvexStudio/Xray-core (branch `zedsecure`)
 
+Extra protocols in the core
+---------------------------
+These run as sing-box outbounds inside our Xray-core fork (`proxy/singbox/extra`).
+
+mieru client library: https://github.com/enfein/mieru (GPL-3.0)
+Sudoku and TrustTunnel clients, ported from sing-box-extended: https://github.com/shtorm-7/sing-box-extended (GPL-3.0-or-later)
+ShadowQUIC client, ported from mihomo: https://github.com/MetaCubeX/mihomo (GPL-3.0)
+JLS for ShadowQUIC: https://github.com/metacubex/jls-quic-go (MIT) and https://github.com/metacubex/jls-tls (BSD-3-Clause)
+Juicity client, ported from dae's outbound library: https://github.com/daeuniverse/outbound (AGPL-3.0)
+gobwas/ws: https://github.com/gobwas/ws (MIT)
+
 Psiphon
 -------
 Source: https://github.com/Psiphon-Labs/psiphon-tunnel-core
@@ -118,11 +131,13 @@ Tor, obfs4proxy, Snowflake
 --------------------------
 Source: https://gitlab.torproject.org/tpo/core/tor and the anti-censorship projects
 License: BSD-3-Clause
-The Android tor is built from the 0.4.9.13 release with the fake SNI changes from
+The Android tor is built from the 0.4.9.18 release with the fake SNI changes from
 Gedsh's tor branch for InviZible Pro (https://gitlab.torproject.org/Gedsh/tor, prod-0.4.9),
 kept as patches/tor-fake-sni.patch in https://github.com/CluvexStudio/ZedSecure-Cores.
-The desktop builds use the official Tor Expert Bundle, except Linux ARM64, which has none:
-there tor 0.4.9.13 is built unmodified from source, and lyrebird and Conjure from theirs.
+The desktop builds take tor from the official Tor Expert Bundle, except Linux ARM64, where
+tor 0.4.9.18 is built unmodified from source. lyrebird, Snowflake and Conjure are built from
+their sources on every platform, with newer library releases than their go.mod files ask for;
+the tor workflow in ZedSecure-Cores lists them.
 
 OpenSSL, libevent, zlib
 -----------------------
@@ -184,9 +199,9 @@ Sources: github.com/xtaci/kcp-go, github.com/xtaci/smux,
          github.com/refraction-networking/utls
 Licenses: MIT, MIT, BSD-3-Clause
 
-JSch, Bouncy Castle, ZXing
---------------------------
-Licenses: BSD-3-Clause, MIT, Apache-2.0
+JSch, Bouncy Castle, ZXing, SnakeYAML Engine
+--------------------------------------------
+Licenses: BSD-3-Clause, MIT, Apache-2.0, Apache-2.0
 
 Compose Native Tray
 -------------------
@@ -199,6 +214,8 @@ Fonts
 Inter — SIL Open Font License 1.1 — https://github.com/rsms/inter
 Google Sans Flex — SIL Open Font License 1.1 — https://github.com/googlefonts/googlesans-flex
 Estedad — SIL Open Font License 1.1 — https://github.com/aminabedi68/Estedad
+Archivo — SIL Open Font License 1.1 — https://github.com/Omnibus-Type/Archivo
+Geist Mono — SIL Open Font License 1.1 — https://github.com/vercel/geist-font
 
 Liquid Glass icons
 ------------------

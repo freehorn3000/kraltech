@@ -5,6 +5,7 @@
 
 package dev.cluvex.zedsecure.ui.home
 
+import dev.cluvex.zedsecure.platform.currentTimeMillis
 import org.jetbrains.compose.resources.DrawableResource
 
 import org.jetbrains.compose.resources.StringResource
@@ -121,6 +122,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.cluvex.zedsecure.shared.resources.Res
 import dev.cluvex.zedsecure.shared.resources.*
+import dev.cluvex.zedsecure.data.net.NetworkInfo
+import dev.cluvex.zedsecure.data.net.NetworkInfoRepository
 import dev.cluvex.zedsecure.domain.model.ConnectButtonStyle
 import dev.cluvex.zedsecure.domain.model.ConnectionState
 import dev.cluvex.zedsecure.domain.model.AppDesign
@@ -143,6 +146,7 @@ import dev.cluvex.zedsecure.ui.theme.ZedHotPink
 import dev.cluvex.zedsecure.ui.theme.ZedLime
 import dev.cluvex.zedsecure.ui.theme.ZedViolet
 import kotlinx.coroutines.launch
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -180,6 +184,7 @@ fun HomeScreen(
     connectStyle: ConnectButtonStyle = ConnectButtonStyle.Pill,
     design: AppDesign = AppDesign.Bento,
     showLocation: Boolean = false,
+    originCode: String = "",
     homeVm: HomeViewModel = viewModel { HomeViewModel() },
     bentoActive: dev.cluvex.zedsecure.ui.bento.BentoActiveServer? = null,
     bentoPicks: List<dev.cluvex.zedsecure.ui.bento.BentoServerPick> = emptyList(),
@@ -192,13 +197,18 @@ fun HomeScreen(
 ) {
     val ui by connectionVm.ui.collectAsStateWithLifecycle()
     val live = ui.state == ConnectionState.Connected
-    val info by homeVm.info.collectAsStateWithLifecycle()
+    val held by homeVm.info.collectAsStateWithLifecycle()
     val infoExpanded by homeVm.expanded.collectAsStateWithLifecycle()
 
-    LaunchedEffect(live, ui.sessionId, exitGeneration, showConnectionInfo, ipApiUrl, delayTestUrl) {
+    val exitKey = NetworkInfoRepository.exitKey(ui.sessionId, exitGeneration)
+    val locating = live && showConnectionInfo
+    val blank = remember(locating) { NetworkInfo(loading = locating, pingLoading = locating, placeLoading = locating) }
+    val info = held.takeIf { it.exitKey == exitKey } ?: blank
+
+    LaunchedEffect(live, exitKey, showConnectionInfo, ipApiUrl, delayTestUrl) {
         homeVm.preferredIpApiUrl = ipApiUrl.ifBlank { null }
         homeVm.preferredDelayUrl = delayTestUrl.ifBlank { null }
-        if (live && showConnectionInfo) homeVm.refresh(settleDelayMs = 300) else homeVm.clear()
+        if (locating) homeVm.refresh(settleDelayMs = 300, exitKey = exitKey) else homeVm.clear()
     }
 
     var burst by remember { mutableIntStateOf(0) }
@@ -208,6 +218,7 @@ fun HomeScreen(
     var statusTaps by remember { mutableIntStateOf(0) }
     var statusLastTap by remember { mutableLongStateOf(0L) }
     var showLogs by remember { mutableStateOf(false) }
+    var logsOnSites by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
 
     if (design != AppDesign.Old) {
@@ -231,7 +242,7 @@ fun HomeScreen(
                     onRefreshInfo = { homeVm.refresh(force = true) },
                     onShowLogs = { showLogs = true },
                     onStatusTap = {
-                        val now = System.currentTimeMillis()
+                        val now = currentTimeMillis()
                         statusTaps = if (now - statusLastTap < TAP_WINDOW_MS) statusTaps + 1 else 1
                         statusLastTap = now
                         if (statusTaps >= 3) {
@@ -266,7 +277,7 @@ fun HomeScreen(
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     },
                     onStatusTap = {
-                        val now = System.currentTimeMillis()
+                        val now = currentTimeMillis()
                         statusTaps = if (now - statusLastTap < TAP_WINDOW_MS) statusTaps + 1 else 1
                         statusLastTap = now
                         if (statusTaps >= 3) {
@@ -275,6 +286,51 @@ fun HomeScreen(
                             laser++
                         }
                     },
+                )
+            } else if (design == AppDesign.Noir) {
+                val budget = dev.cluvex.zedsecure.ui.theme.LocalMotionBudget.current
+                dev.cluvex.zedsecure.ui.noir.NoirHome(
+                    ui = ui,
+                    info = info,
+                    active = bentoActive,
+                    picks = bentoPicks,
+                    showLocation = showLocation,
+                    lockedNote = lockedNote,
+                    localProxyAddress = localProxyAddress,
+                    showConnectionInfo = showConnectionInfo,
+                    animate = !reduceMotion && budget != dev.cluvex.zedsecure.ui.theme.MotionBudget.Paused,
+                    contentPadding = contentPadding,
+                    onToggleConnection = onToggleConnection,
+                    onBrowseConfigs = onBrowseConfigs,
+                    onPickServer = onPickServer,
+                    onOpenSpeedTest = onOpenSpeedTest,
+                    onOpenMap = onOpenMap,
+                    onRefreshInfo = { homeVm.refresh(force = true) },
+                    onSecretUnlocked = onSecretUnlocked,
+                    onShowLogs = {
+                        logsOnSites = false
+                        showLogs = true
+                    },
+                    onShowSites = {
+                        logsOnSites = true
+                        showLogs = true
+                    },
+                    onBurst = {
+                        burst++
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    },
+                    onStatusTap = {
+                        val now = currentTimeMillis()
+                        statusTaps = if (now - statusLastTap < TAP_WINDOW_MS) statusTaps + 1 else 1
+                        statusLastTap = now
+                        if (statusTaps >= 3) {
+                            statusTaps = 0
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            laser++
+                        }
+                    },
+                    originCode = originCode,
+                    onRefreshPing = { homeVm.refreshPing() },
                 )
             } else {
                 PixelHome(
@@ -303,7 +359,7 @@ fun HomeScreen(
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     },
                     onStatusTap = {
-                        val now = System.currentTimeMillis()
+                        val now = currentTimeMillis()
                         statusTaps = if (now - statusLastTap < TAP_WINDOW_MS) statusTaps + 1 else 1
                         statusLastTap = now
                         if (statusTaps >= 3) {
@@ -331,7 +387,7 @@ fun HomeScreen(
                 reduceMotion = reduceMotion,
             )
         }
-        if (showLogs) LogSheet(onDismiss = { showLogs = false })
+        if (showLogs) LogSheet(onDismiss = { showLogs = false }, startOnSites = logsOnSites)
         return
     }
 
@@ -456,7 +512,7 @@ fun HomeScreen(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
                         ) {
-                            val now = System.currentTimeMillis()
+                            val now = currentTimeMillis()
                             statusTaps = if (now - statusLastTap < TAP_WINDOW_MS) statusTaps + 1 else 1
                             statusLastTap = now
                             if (statusTaps >= 3) {
@@ -847,7 +903,7 @@ private fun BrandHeader(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                 ) {
-                    val now = System.currentTimeMillis()
+                    val now = currentTimeMillis()
                     taps = if (now - lastTap < TAP_WINDOW_MS) taps + 1 else 1
                     lastTap = now
                     if (taps >= TAPS_TO_UNLOCK) {
@@ -940,6 +996,8 @@ internal fun faultTitle(c: dev.cluvex.zedsecure.core.ConnectionFault.Cause) = wh
     dev.cluvex.zedsecure.core.ConnectionFault.Cause.Certificate -> Res.string.fault_certificate
     dev.cluvex.zedsecure.core.ConnectionFault.Cause.Reality -> Res.string.fault_reality
     dev.cluvex.zedsecure.core.ConnectionFault.Cause.Auth -> Res.string.fault_auth
+    dev.cluvex.zedsecure.core.ConnectionFault.Cause.ServerKeyChanged -> Res.string.fault_server_key
+    dev.cluvex.zedsecure.core.ConnectionFault.Cause.ServerKeyMismatch -> Res.string.fault_server_key_mismatch
     dev.cluvex.zedsecure.core.ConnectionFault.Cause.Transport -> Res.string.fault_transport
     dev.cluvex.zedsecure.core.ConnectionFault.Cause.Unknown -> Res.string.fault_unknown
 }
@@ -957,6 +1015,8 @@ internal fun faultHint(c: dev.cluvex.zedsecure.core.ConnectionFault.Cause) = whe
     dev.cluvex.zedsecure.core.ConnectionFault.Cause.Certificate -> Res.string.fault_certificate_hint
     dev.cluvex.zedsecure.core.ConnectionFault.Cause.Reality -> Res.string.fault_reality_hint
     dev.cluvex.zedsecure.core.ConnectionFault.Cause.Auth -> Res.string.fault_auth_hint
+    dev.cluvex.zedsecure.core.ConnectionFault.Cause.ServerKeyChanged -> Res.string.fault_server_key_hint
+    dev.cluvex.zedsecure.core.ConnectionFault.Cause.ServerKeyMismatch -> Res.string.fault_server_key_mismatch_hint
     dev.cluvex.zedsecure.core.ConnectionFault.Cause.Transport -> Res.string.fault_transport_hint
     dev.cluvex.zedsecure.core.ConnectionFault.Cause.Unknown -> Res.string.fault_unknown
 }
@@ -1855,7 +1915,7 @@ internal fun ParticleBurst(trigger: Int) {
         val cx = canvas.width / 2f
         val cy = canvas.height * 0.42f
         repeat(56) {
-            val angle = Random.nextFloat() * (2f * Math.PI.toFloat())
+            val angle = Random.nextFloat() * (2f * PI.toFloat())
             val speed = 8f + Random.nextFloat() * 20f
             particles += BurstParticle(
                 x = cx,

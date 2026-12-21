@@ -6,6 +6,8 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
+val iosTargets = providers.gradleProperty("zedsecure.ios").orNull == "true"
+
 kotlin {
     jvmToolchain(17)
 
@@ -20,6 +22,15 @@ kotlin {
         minSdk = 24
     }
     jvm("desktop")
+    if (iosTargets) {
+        listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
+            target.binaries.framework {
+                baseName = "ZedShared"
+                isStatic = true
+                binaryOption("bundleId", "dev.cluvex.zedsecure.shared")
+            }
+        }
+    }
 
     sourceSets {
         val jvmMain = create("jvmMain") {
@@ -30,6 +41,8 @@ kotlin {
                 api(libs.jsch)
 
                 implementation(libs.zxing.core)
+
+                implementation(libs.snakeyaml.engine)
             }
         }
         getByName("commonMain") {
@@ -67,6 +80,17 @@ kotlin {
                 implementation(compose.desktop.currentOs)
                 implementation(libs.kotlinx.coroutines.swing)
             }
+        }
+        if (iosTargets) {
+            val iosMain = create("iosMain") {
+                dependsOn(getByName("commonMain"))
+                dependencies {
+                    implementation(libs.snakeyaml.engine.kmp)
+                    implementation(libs.compose.ui.backhandler)
+                }
+            }
+            getByName("iosArm64Main").dependsOn(iosMain)
+            getByName("iosSimulatorArm64Main").dependsOn(iosMain)
         }
     }
 }

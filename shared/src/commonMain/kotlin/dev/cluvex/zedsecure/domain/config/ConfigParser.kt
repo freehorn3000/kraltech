@@ -51,7 +51,7 @@ object ConfigParser {
 
     fun isSupportedLink(link: String): Boolean {
         val scheme = link.trim().substringBefore("://", "").lowercase()
-        return Protocol.fromScheme(scheme) != null || SingBoxLinks.handles(link)
+        return Protocol.fromScheme(scheme) != null || SingBoxLinks.handles(link) || AetherLink.handles(link)
     }
 
     private fun parseVless(link: String): ServerConfig {
@@ -638,7 +638,7 @@ object ConfigParser {
             out.addAll(c.toString().encodeToByteArray().toList())
             i++
         }
-        return out.toByteArray().toString(Charsets.UTF_8)
+        return out.toByteArray().decodeToString()
     }
 
     @OptIn(ExperimentalEncodingApi::class)
@@ -649,7 +649,7 @@ object ConfigParser {
             3 -> "$cleaned="
             else -> cleaned
         }
-        return Base64.Default.decode(padded).toString(Charsets.UTF_8)
+        return Base64.Default.decode(padded).decodeToString()
     }
 
     private fun kotlinx.serialization.json.JsonPrimitive.contentOrNull(): String? =

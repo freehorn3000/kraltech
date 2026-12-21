@@ -41,6 +41,11 @@ class ZedSecureApp : Application(), SingletonImageLoader.Factory {
         }
 
         XrayController.warmUp(this)
+        runCatching {
+            getSystemService(android.app.NotificationManager::class.java)
+                ?.cancel(dev.cluvex.zedsecure.core.VpnNotifications.NOTIFICATION_ID)
+        }
+        runCatching { dev.cluvex.zedsecure.core.Ikev2Controller.reconcileAtLaunch(this) }
     }
 
     /** Writes the last startup crash to Logcat and to a file, so a blind crash can be reported. */

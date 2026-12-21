@@ -11,6 +11,7 @@ import dev.cluvex.zedsecure.desktop.core.DesktopTor
 import dev.cluvex.zedsecure.desktop.core.DesktopTun
 import dev.cluvex.zedsecure.desktop.core.EngineCgroup
 import dev.cluvex.zedsecure.desktop.core.PhysicalInterface
+import dev.cluvex.zedsecure.desktop.core.PrivateDirs
 import dev.cluvex.zedsecure.core.LocalPortPicker
 import dev.cluvex.zedsecure.desktop.core.SystemProxy
 import dev.cluvex.zedsecure.desktop.core.Os
@@ -26,6 +27,7 @@ import dev.cluvex.zedsecure.domain.config.autoSelectTuning
 import dev.cluvex.zedsecure.domain.config.effectiveLanSocksPort
 import dev.cluvex.zedsecure.domain.config.effectiveLocalProxyPort
 import dev.cluvex.zedsecure.domain.config.engineRemoteDns
+import dev.cluvex.zedsecure.domain.config.lanShare
 import dev.cluvex.zedsecure.domain.config.toBuildOptions
 import dev.cluvex.zedsecure.domain.model.AppSettings
 import dev.cluvex.zedsecure.domain.model.RunMode
@@ -43,7 +45,7 @@ object DesktopVpn {
     private const val CARRIER_CONFIG = "xray-carrier.json"
     private const val CHAIN = "The chain"
 
-    val work = File(System.getProperty("java.io.tmpdir"), "zedsecure").apply { mkdirs() }
+    val work: File get() = PrivateDirs.work
     @Volatile private var xray: XrayCore? = null
     private var tun: DesktopTun? = null
     private var stats: DesktopStats? = null
@@ -57,6 +59,8 @@ object DesktopVpn {
     @Volatile private var carrier: XrayCore? = null
     @Volatile private var openConnect: dev.cluvex.zedsecure.desktop.core.DesktopOpenConnect? = null
     @Volatile private var outerPsiphon: DesktopPsiphon? = null
+    @Volatile private var aether: dev.cluvex.zedsecure.desktop.core.DesktopAether? = null
+    @Volatile private var outerAether: dev.cluvex.zedsecure.desktop.core.DesktopAether? = null
     @Volatile private var outerTor: DesktopTor? = null
     @Volatile private var outerSsh: SshController? = null
     @Volatile private var outerDns: DesktopDnsTunnel? = null
@@ -96,6 +100,7 @@ object DesktopVpn {
         val profile = config.activeProfile()?.unsealed() ?: run { VpnManager.onError("Select a config first"); return }
 
         runMode = settingsProvider().runMode
+        dev.cluvex.zedsecure.domain.config.ImportedListeners.report(profile)
 
         when {
             profile.sniSpoofSettings() != null ->
@@ -108,8 +113,55 @@ object DesktopVpn {
             profile.masterDnsSettings() != null -> startMasterDns(profile.name, profile.masterDnsSettings()!!)
             profile.sshSettings() != null -> startSsh(profile.name, profile.sshSettings()!!)
             profile.isSingBoxConfig -> startSingBoxConfig(profile.name, profile)
+            profile.isAether -> startAether(profile, config)
             profile.isCrossChain -> startCrossChain(profile.name, profile, config)
             else -> startXray(profile.name, profile, config)
+        }
+    }
+
+    private fun startAether(profile: dev.cluvex.zedsecure.domain.config.VpnProfile, config: ConfigRepository) {
+        val shape = runCatching { config.aetherShape(profile) }.getOrElse {
+            VpnManager.onError(it.message ?: "This Aether profile cannot start"); return
+        }
+        when (shape) {
+            is ConfigRepository.AetherShape.Replaced -> {
+                val replaced = shape.profile
+                replaced.psiphonSettings()?.let { startPsiphon(profile.name, it) } ?: startTor(profile.name)
+            }
+            is ConfigRepository.AetherShape.Chained -> startChain(profile.name, shape.inner, shape.outer)
+            ConfigRepository.AetherShape.Alone -> {
+                val settings = profile.aetherSettings() ?: return
+                VpnManager.onStarting(profile.name)
+                thread(name = "desktop-aether") {
+                    val engine = dev.cluvex.zedsecure.desktop.core.DesktopAether(work, engineCgroup = engineCgroupForTun())
+                    aether = engine
+                    val enginePort = localPort(LocalPorts.AETHER)
+                    val egress = dev.cluvex.zedsecure.domain.config.XrayJsonBuilder.aetherEgress(
+                        localPort(LocalPorts.AETHER_EGRESS, setOf(enginePort)),
+                        settings,
+                    )
+                    val connected = connectThrough(enginePort, "Aether", udp = true, egress = egress) {
+                        val arguments = dev.cluvex.zedsecure.domain.config.AetherCommand.build(
+                            settings, enginePort, engine.configPath, upstream = egress.upstream,
+                        )
+                        engine.start(arguments, enginePort, settings.readyBudgetMs).fold(
+                            onSuccess = { aether === engine },
+                            onFailure = { e ->
+                                if (aether === engine) VpnManager.onError(e.message ?: "Aether failed to start")
+                                false
+                            },
+                        )
+                    }
+                    if (aether !== engine) return@thread
+                    if (!connected) {
+                        engine.stop()
+                        aether = null
+                        teardown()
+                        return@thread
+                    }
+                    VpnManager.onConnected(profile.name)
+                }
+            }
         }
     }
 
@@ -126,15 +178,21 @@ object DesktopVpn {
                     host = dnsProfile.sshHost, port = dnsProfile.sshPort, username = dnsProfile.sshUsername,
                     authType = dnsProfile.sshAuthType, password = dnsProfile.sshPassword,
                     privateKey = dnsProfile.sshPrivateKey, keyPassphrase = dnsProfile.sshKeyPassphrase,
+                    hostKey = dnsProfile.sshHostKey,
                 )
                 val controller = SshController(
                     profile = sshProfile, cipher = "auto", compression = false, listenPort = SSH_PORT,
                     proxySocksHost = "127.0.0.1", proxySocksPort = port,
                     proxySocksUser = dnsProfile.socksUser, proxySocksPass = dnsProfile.socksPass,
+                    through = dnsProfile.domain,
                 )
                 ssh = controller
                 val sshPort = controller.start()
-                if (sshPort < 0) { dns.stop(); ssh = null; VpnManager.onError("SSH-over-DNS failed to connect"); return@thread }
+                if (sshPort < 0) {
+                    dns.stop(); ssh = null
+                    VpnManager.onError(because("SSH-over-DNS failed to connect", controller.lastError))
+                    return@thread
+                }
                 sshPort
             } else port
 
@@ -281,17 +339,30 @@ object DesktopVpn {
         }
     }
 
-    private fun connectThrough(upstreamPort: Int, engine: String, bypass: List<String>? = null, onion: Boolean = false): Boolean {
+    private fun connectThrough(
+        upstreamPort: Int,
+        engine: String,
+        bypass: List<String>? = null,
+        onion: Boolean = false,
+        udp: Boolean = false,
+        egress: dev.cluvex.zedsecure.domain.config.XrayJsonBuilder.EngineEgress? = null,
+        beforeRoute: (() -> Boolean)? = null,
+    ): Boolean {
         val tunReady = runMode == RunMode.Vpn && TunMode.supported()
         val cgroup = engineCgroup.takeIf { bypass == null && tunReady }
-        val viaTun = tunReady && (cgroup != null || bypass != null)
-        val socksPort = proxyPort(setOf(upstreamPort))
-        val metricsPort = localPort(METRICS_PORT, setOf(socksPort, socksPort + 1, upstreamPort))
-        val json = DesktopXray.augmentWithMetrics(frontJson(upstreamPort, socksPort, onion), metricsPort)
+        val viaTun = tunReady && (cgroup != null || bypass != null || egress != null)
+        val socksPort = proxyPort(setOfNotNull(upstreamPort, egress?.port))
+        val metricsPort = localPort(METRICS_PORT, setOfNotNull(socksPort, socksPort + 1, upstreamPort, egress?.port))
+        val json = DesktopXray.augmentWithMetrics(frontJson(upstreamPort, socksPort, onion, udp, egress), metricsPort)
             .let { if (viaTun && cgroup == null) keepCoreOutside(it) else it }
         val core = adopt(XrayCore(work, engineCgroup = cgroup))
         if (!core.start(json)) {
             VpnManager.onError("Core failed to start")
+            return false
+        }
+        if (beforeRoute != null && !beforeRoute()) {
+            core.stop()
+            xray = null
             return false
         }
         if (!route(socksPort, bypass.orEmpty(), udpOverTcp = false, tunCarries = engine.takeIf { !viaTun }, excludeCgroup = cgroup)) {
@@ -325,7 +396,13 @@ object DesktopVpn {
         }
     }
 
-    private fun frontJson(upstreamPort: Int, socksPort: Int, onion: Boolean): String {
+    private fun frontJson(
+        upstreamPort: Int,
+        socksPort: Int,
+        onion: Boolean,
+        udp: Boolean = false,
+        egress: dev.cluvex.zedsecure.domain.config.XrayJsonBuilder.EngineEgress? = null,
+    ): String {
         val settings = settingsProvider()
         val rulesets = dev.cluvex.zedsecure.domain.config.RoutingMigration.effectiveRulesets(settings)
         val options = settings.toBuildOptions(
@@ -335,7 +412,7 @@ object DesktopVpn {
             ruleGroups = ruleGroupsProvider(rulesets),
         ).let(::vpnModeOptions)
         return dev.cluvex.zedsecure.domain.config.XrayJsonBuilder.buildEngineFront(
-            dev.cluvex.zedsecure.domain.config.XrayJsonBuilder.EngineFront(upstreamPort, onion),
+            dev.cluvex.zedsecure.domain.config.XrayJsonBuilder.EngineFront(upstreamPort, onion, udp, egress),
             socksPort,
             options,
             settings.engineRemoteDns(),
@@ -350,6 +427,14 @@ object DesktopVpn {
         val (inner, outer) = runCatching { config.crossChainMembers(profile) }.getOrElse {
             VpnManager.onError(it.message ?: "This chain cannot be built"); return
         }
+        startChain(name, inner, outer)
+    }
+
+    private fun startChain(
+        name: String,
+        inner: dev.cluvex.zedsecure.domain.config.VpnProfile,
+        outer: dev.cluvex.zedsecure.domain.config.VpnProfile,
+    ) {
         if (inner.isTor && !dev.cluvex.zedsecure.core.tor.TorConfigBuilder.supportsUpstreamProxy(settingsProvider())) {
             val refused = dev.cluvex.zedsecure.data.config.CrossChainUnsupportedException(
                 dev.cluvex.zedsecure.data.config.CrossChainUnsupportedException.DIALER, inner.name,
@@ -365,8 +450,9 @@ object DesktopVpn {
                 -1
             }
             if (carrierPort <= 0) {
+                val reason = outerSsh?.lastError
                 teardown()
-                VpnManager.onError("${outer.name} did not start, so the chain has nothing to run through")
+                VpnManager.onError(because("${outer.name} did not start, so the chain has nothing to run through", reason))
                 return@thread
             }
             LogBus.append("I/Desktop chain: ${outer.name} carries on 127.0.0.1:$carrierPort")
@@ -382,6 +468,16 @@ object DesktopVpn {
 
     private fun startCarrier(outer: dev.cluvex.zedsecure.domain.config.VpnProfile): Int {
         carrierBypass = null
+        outer.aetherSettings()?.let { settings ->
+            val engine = dev.cluvex.zedsecure.desktop.core.DesktopAether(work, engineCgroup = engineCgroupForTun())
+            outerAether = engine
+            val port = localPort(LocalPorts.AETHER)
+            val arguments = dev.cluvex.zedsecure.domain.config.AetherCommand.build(settings, port, engine.configPath)
+            return engine.start(arguments, port, settings.readyBudgetMs).getOrElse {
+                LogBus.append("E/Aether ${it.message}")
+                -1
+            }
+        }
         outer.psiphonSettings()?.let { psiphonProfile ->
             val socks = localPort(LocalPorts.PSIPHON_SOCKS)
             val http = localPort(LocalPorts.PSIPHON_HTTP, setOf(socks))
@@ -412,12 +508,31 @@ object DesktopVpn {
         val port = localPort(CARRIER_PORT)
         val json = keepCoreOutside(DesktopXray.withSocksPort(xrayJsonOf(outer, options), LocalProxy.SOCKS_PORT, port))
         carrierBypass = resolveHosts(DesktopXray.extractServerHosts(json))
-        val core = XrayCore(work)
+        val core = XrayCore(work, reportConnections = false)
         carrier = core
         return if (core.start(json, CARRIER_CONFIG)) port else -1
     }
 
     private fun startInner(inner: dev.cluvex.zedsecure.domain.config.VpnProfile, carrierPort: Int): String? {
+        inner.aetherSettings()?.let { settings ->
+            val tcpOnly = outerPsiphon != null || outerTor != null || outerSsh != null || outerDns != null
+            if (tcpOnly && !settings.overMasque) return "WireGuard needs UDP, which this carrier cannot relay"
+            val engine = dev.cluvex.zedsecure.desktop.core.DesktopAether(work, engineCgroup = engineCgroupForTun())
+            aether = engine
+            val port = localPort(LocalPorts.AETHER, setOf(carrierPort))
+            val carrier = "socks5://127.0.0.1:$carrierPort"
+            val handshake = settings.carrierIsHandshake
+            val arguments = dev.cluvex.zedsecure.domain.config.AetherCommand.build(
+                settings,
+                port,
+                engine.configPath,
+                upstream = carrier.takeUnless { handshake },
+                handshakeVia = carrier.takeIf { handshake },
+                tcpOnlyUpstream = tcpOnly && !handshake,
+            )
+            engine.start(arguments, port, settings.readyBudgetMs).exceptionOrNull()?.let { return it.message ?: "Aether failed to start" }
+            return if (connectThrough(port, CHAIN, carrierBypass, udp = true)) null else "the core did not start"
+        }
         inner.psiphonSettings()?.let { psiphonProfile ->
             val socks = localPort(LocalPorts.PSIPHON_SOCKS, setOf(carrierPort))
             val http = localPort(LocalPorts.PSIPHON_HTTP, setOf(socks, carrierPort))
@@ -441,7 +556,7 @@ object DesktopVpn {
             )
             ssh = controller
             val port = controller.start()
-            if (port < 0) return "SSH failed to connect"
+            if (port < 0) return because("SSH failed to connect", controller.lastError)
             return if (connectThrough(port, CHAIN, carrierBypass)) null else "the core did not start"
         }
         val settings = settingsProvider()
@@ -562,6 +677,7 @@ object DesktopVpn {
                     source.json,
                     socksPort = socksPort,
                     clashApiPort = localPort(METRICS_PORT, setOf(socksPort)),
+                    lan = settingsProvider().lanShare(),
                 )
             }.getOrElse { VpnManager.onError(it.message ?: "Not a usable sing-box config"); return@thread }
             val core = adopt(XrayCore(work))
@@ -574,6 +690,7 @@ object DesktopVpn {
             }
             VpnManager.activeSocksPort = prepared.socksPort
             DesktopSingBoxStats(prepared.clashApi, prepared.clashSecret).also { singBoxStats = it; it.start() }
+            shareOnLan()
             VpnManager.onConnected(name)
         }
     }
@@ -589,7 +706,7 @@ object DesktopVpn {
             )
             ssh = controller
             val sshPort = controller.start()
-            if (sshPort < 0) { VpnManager.onError("SSH failed to connect"); return@thread }
+            if (sshPort < 0) { VpnManager.onError(because("SSH failed to connect", controller.lastError)); return@thread }
 
             if (!connectThrough(sshPort, "SSH", resolveHosts(listOf(sshProfile.host)))) {
                 controller.stop(); ssh = null
@@ -598,6 +715,9 @@ object DesktopVpn {
             VpnManager.onConnected(name)
         }
     }
+
+    private fun because(message: String, reason: String?): String =
+        listOfNotNull(message, reason?.trim()?.takeIf { it.isNotEmpty() }).joinToString(": ")
 
     private fun proxyPort(taken: Set<Int> = emptySet()): Int {
         val preferred = settingsProvider().effectiveLocalProxyPort
@@ -657,20 +777,42 @@ object DesktopVpn {
         if (useTun && !TunMode.supported()) {
             LogBus.append("W/Desktop VPN mode is not available on ${Os.current} yet; using the system proxy")
         }
+        val programs = settingsProvider().let { s ->
+            if (s.perAppProxyEnabled) dev.cluvex.zedsecure.desktop.core.PerAppTun.programsFor(s.perAppPackages) else emptyList()
+        }
+        if (programs.isNotEmpty() && !(useTun && dev.cluvex.zedsecure.desktop.core.PerAppTun.supported())) {
+            LogBus.append("W/Desktop per-app routing needs VPN mode on Linux or Windows; every app that uses the system proxy goes through it")
+        }
         if (useTun && TunMode.supported()) {
             LogBus.append("I/Desktop TUN bypass: ${bypassIps.joinToString().ifEmpty { "(none)" }}")
             excludeCgroup?.let { LogBus.append("I/Desktop the engine runs outside the tunnel from its own cgroup") }
             val settings = settingsProvider()
-            val engine = TunMode.Factory.create(
-                work, socksPort, bypassIps, udpOverTcp, settings.vpnDns, AdminPassword::ask,
-                allowApps = listOf("xray.exe", "zeddns.exe").map { File(work, it) }.filter { it.isFile },
-                zeptunOnWindows = settings.useZepTun,
-                hevOnMac = settings.useHevOnMac,
-                excludeCgroup = excludeCgroup,
-            )
+            val perApp = programs.isNotEmpty() && dev.cluvex.zedsecure.desktop.core.PerAppTun.supported()
+            val engine = if (perApp) {
+                val include = !settings.perAppBypassMode
+                LogBus.append(
+                    "I/Desktop per-app: ${programs.size} program(s) " +
+                        if (include) "use the tunnel, everything else goes direct" else "go direct, everything else uses the tunnel",
+                )
+                dev.cluvex.zedsecure.desktop.core.PerAppTun(
+                    socksPort, work, programs, include, bypassIps, udpOverTcp, settings.vpnDns, AdminPassword::ask,
+                    excludeCgroup = excludeCgroup,
+                    physicalInterface = PhysicalInterface.detect(),
+                )
+            } else {
+                TunMode.Factory.create(
+                    work, socksPort, bypassIps, udpOverTcp, settings.vpnDns, AdminPassword::ask,
+                    allowApps = listOf("xray.exe", "zeddns.exe").map { File(work, it) }.filter { it.isFile },
+                    zeptunOnWindows = settings.useZepTun,
+                    hevOnMac = settings.useHevOnMac,
+                    excludeCgroup = excludeCgroup,
+                )
+            }
             if (engine != null && engine.start()) {
                 tun = engine
-                if (settings.tunSystemProxy && SystemProxy.set("127.0.0.1", socksPort)) {
+                if (perApp && settings.tunSystemProxy) {
+                    LogBus.append("I/Desktop per-app routing is on, so the system proxy is left alone")
+                } else if (settings.tunSystemProxy && SystemProxy.set("127.0.0.1", socksPort)) {
                     usedSystemProxy = true
                     LogBus.append("I/Desktop the system proxy also points at 127.0.0.1:$socksPort while the tunnel is up")
                 }
@@ -792,6 +934,7 @@ object DesktopVpn {
         ikev2?.let { ikev2 = null; it.disconnect() }
         openConnect?.let { openConnect = null; it.disconnect() }
         psiphon?.let { psiphon = null; it.stop() }
+        aether?.let { aether = null; it.stop() }
         masterDns?.let { masterDns = null; it.stop() }
         ssh?.stop(); ssh = null
         dnsTunnel?.stop(); dnsTunnel = null
@@ -799,6 +942,7 @@ object DesktopVpn {
         xray?.stop(); xray = null
         carrier?.let { carrier = null; it.stop() }
         outerPsiphon?.let { outerPsiphon = null; it.stop() }
+        outerAether?.let { outerAether = null; it.stop() }
         outerTor?.let { outerTor = null; it.stop() }
         outerSsh?.let { outerSsh = null; it.stop() }
         outerDns?.let { outerDns = null; it.stop() }

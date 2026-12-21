@@ -16,6 +16,7 @@ import android.widget.RemoteViews
 import androidx.compose.ui.graphics.toArgb
 import dev.cluvex.zedsecure.R
 import dev.cluvex.zedsecure.core.platform.LocaleManager
+import dev.cluvex.zedsecure.data.net.NetworkInfoRepository
 import dev.cluvex.zedsecure.data.settings.SettingsRepository
 import dev.cluvex.zedsecure.domain.model.AppDesign
 import dev.cluvex.zedsecure.domain.model.AppSettings
@@ -127,16 +128,12 @@ open class ZedWidgetProvider : AppWidgetProvider() {
             runCatching { LocaleManager.wrap(ctx, SettingsRepository.readLanguageTag(ctx)) }
                 .getOrDefault(ctx)
 
-        private fun connectIntent(ctx: Context): Intent =
-            Intent(ctx, dev.cluvex.zedsecure.MainActivity::class.java).apply {
-                action = VpnNotifications.ACTION_CONNECT
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            }
+        private fun connectIntent(ctx: Context): Intent = LocalSecrets.connectIntent(ctx)
 
         private fun connectsInPlace(ctx: Context): Boolean = runCatching {
             val profile = (ctx.applicationContext as dev.cluvex.zedsecure.ZedSecureApp)
                 .container.configRepository.activeProfile()
-            profile != null && profile.ikev2Settings() == null && android.net.VpnService.prepare(ctx) == null
+            profile != null && !profile.isSystemIkev2 && VpnConsent.granted(ctx)
         }.getOrDefault(false)
 
         private fun connectAction(ctx: Context): PendingIntent {
@@ -188,7 +185,9 @@ open class ZedWidgetProvider : AppWidgetProvider() {
                     },
                 ),
                 server = BidiText.auto(name),
-                flag = flagOf(profile?.countryCode),
+                flag = flagOf(
+                    NetworkInfoRepository.exitCountry().takeIf { s.state == ConnectionState.Connected } ?: profile?.countryCode,
+                ),
                 engine = profile?.engineLabel,
                 down = rate(s.downloadBps),
                 up = rate(s.uploadBps),

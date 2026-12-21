@@ -28,6 +28,8 @@ class AppContainer(context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     init {
+        dev.cluvex.zedsecure.core.SshHostKeys.attach(AndroidKeyValueStore(context, "zed_ssh_keys"))
+
         AppInfo.versionName = BuildConfig.VERSION_NAME
 
         DeviceIdentity.id = runCatching {
@@ -43,6 +45,7 @@ class AppContainer(context: Context) {
         VpnManager.deviceVpnProbe = { connectivity != null && anyVpnNetwork(connectivity) }
         CoreProbe.measureDelay = { url -> XrayController.measureDelay(url) }
         CoreProbe.measureDelayDetailed = { url -> XrayController.measureDelayDetailed(url) }
+        CoreProbe.coreCarries = { XrayController.isRunning }
         CoreProbe.measureOutboundDelay = { cfg, url ->
             runCatching { Libv2ray.measureOutboundDelay(cfg, url) }.getOrDefault(-1L)
         }
@@ -60,14 +63,15 @@ class AppContainer(context: Context) {
             runCatching { Libv2ray.autoSelectNetworkChanged() }
         }
         dev.cluvex.zedsecure.core.AutoSelect.supportsPinning = true
+        dev.cluvex.zedsecure.core.ConnectionFeed.reader = { after ->
+            runCatching { Libv2ray.recentConnections(after) }.getOrNull()
+        }
+        dev.cluvex.zedsecure.core.ConnectionFeed.source = { active ->
+            dev.cluvex.zedsecure.core.SingBoxEngine.watchConnections(active)
+        }
         TrafficAccountant(configRepository, scope)
 
         LogcatTail.register(scope)
-
-        scope.launch {
-            runCatching { GeoAssetsRepository(context).seedBundled(BuildConfig.VERSION_CODE.toLong()) }
-            dev.cluvex.zedsecure.data.assets.GeoAutoFetch.start(scope, GeoAssetsRepository(context)) { settingsRepository.settings.value }
-        }
 
         runCatching {
             val region = runCatching {
@@ -81,6 +85,16 @@ class AppContainer(context: Context) {
             dev.cluvex.zedsecure.domain.config.RoutingMigration
                 .seedIfFresh(settingsRepository.settings.value, region)
                 ?.let { seeded -> settingsRepository.update { seeded } }
+            dev.cluvex.zedsecure.domain.config.RoutingMigration
+                .matchGeoSource(settingsRepository.settings.value, region)
+                ?.let { matched -> settingsRepository.update { matched } }
+        }
+
+        scope.launch {
+            runCatching {
+                GeoAssetsRepository(context).seedBundled(context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime)
+            }
+            dev.cluvex.zedsecure.data.assets.GeoAutoFetch.start(scope, GeoAssetsRepository(context), settingsRepository.settings)
         }
 
         scope.launch {

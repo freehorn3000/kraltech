@@ -9,6 +9,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.draganddrop.dragAndDropTarget
+import androidx.compose.ui.draganddrop.dragData
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import dev.cluvex.zedsecure.ui.platform.DesktopBack
@@ -94,7 +97,7 @@ import dev.cluvex.zedsecure.ui.theme.ZedSecureTheme
 import androidx.compose.ui.platform.LocalWindowInfo
 import java.awt.GraphicsEnvironment
 
-private val configRepository by lazy { ConfigRepository(DesktopKeyValueStore("configs")) }
+private val configRepository by lazy { ConfigRepository(DesktopKeyValueStore("configs", durable = true)) }
 private val desktopSettings by lazy { DesktopSettings(DesktopKeyValueStore("settings")) }
 
 private val WIN_W = 420.dp
@@ -111,6 +114,8 @@ private fun fittedWindowHeight(): Dp {
 private const val TRAY_SERVERS = 30
 private const val TRAY_HOST_RETRIES = 24
 private const val TRAY_HOST_RETRY_MS = 5_000L
+private const val TRAY_HOST_PATIENCE = 6
+private const val START_IN_TRAY = "--tray"
 private const val TRAY_SPEED_MS = 5_000L
 
 fun main(args: Array<String>) {
@@ -127,6 +132,8 @@ fun main(args: Array<String>) {
         return
     }
     AppInfo.versionName = BUILD_VERSION
+    dev.cluvex.zedsecure.desktop.core.PrivateDirs.dropSharedLeftover()
+    dev.cluvex.zedsecure.core.SshHostKeys.attach(DesktopKeyValueStore("ssh-keys", durable = true))
     Runtime.getRuntime().addShutdownHook(Thread { runCatching { DesktopVpn.shutdown() } })
 
     val rendering = DesktopRendering.apply(
@@ -147,6 +154,11 @@ fun main(args: Array<String>) {
     val background = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
     wireDesktopServices(configRepository, desktopSettings, background)
     DesktopVpn.repairLeftovers()
+    val startHidden = desktopSettings.settings.value.startInTray || START_IN_TRAY in args
+    if (desktopSettings.settings.value.autoConnectOnBoot && configRepository.activeProfile() != null) {
+        LogBus.append("I/Desktop connecting at start")
+        DesktopVpn.toggle(configRepository)
+    }
 
     kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO).launch {
         while (true) {
@@ -170,9 +182,15 @@ fun main(args: Array<String>) {
                 },
             )
         }
+        var trayMissing by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) {
-            if (Os.current != Os.LINUX || nativeTrayHost) return@LaunchedEffect
-            repeat(TRAY_HOST_RETRIES) {
+            if (nativeTrayHost) return@LaunchedEffect
+            if (Os.current != Os.LINUX) {
+                trayMissing = true
+                return@LaunchedEffect
+            }
+            repeat(TRAY_HOST_RETRIES) { attempt ->
+                if (attempt == TRAY_HOST_PATIENCE) trayMissing = true
                 kotlinx.coroutines.delay(TRAY_HOST_RETRY_MS)
                 val found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     LinuxDesktop.trayHostAvailable() && LinuxDesktop.nativeTrayLoads()
@@ -193,7 +211,10 @@ fun main(args: Array<String>) {
                 st.add(probe); st.remove(probe); true
             }.getOrDefault(false)
         }
-        var windowVisible by remember { mutableStateOf(true) }
+        var windowVisible by remember { mutableStateOf(!startHidden) }
+        LaunchedEffect(trayMissing, trayAvailable) {
+            if (trayMissing && !trayAvailable) windowVisible = true
+        }
         var raiseWindow by remember { mutableStateOf(0) }
         val noTrayNotice = stringResource(Res.string.tray_missing_minimized)
         val noTrayGnomeHint = stringResource(Res.string.tray_missing_gnome)
@@ -207,6 +228,13 @@ fun main(args: Array<String>) {
         val status by remember {
             VpnManager.status.map { RootStatus(it.state, it.serverName, it.error) }.distinctUntilChanged()
         }.collectAsState(VpnManager.status.value.let { RootStatus(it.state, it.serverName, it.error) })
+        val passwordWanted by AdminPassword.request.collectAsState()
+        LaunchedEffect(passwordWanted) {
+            if (passwordWanted != null) {
+                windowVisible = true
+                raiseWindow++
+            }
+        }
         val connecting = status.state == ConnectionState.Connecting || status.state == ConnectionState.Disconnecting
         val connected = status.state == ConnectionState.Connected
         val trayScope = rememberCoroutineScope()
@@ -471,6 +499,8 @@ fun main(args: Array<String>) {
                     design = settings.appDesign,
                     bento = settings.bento,
                     glass = settings.glass,
+                    noir = settings.noir,
+                    reduceMotion = settings.reduceMotion,
                     animateColors = !settings.reduceMotion,
                     languageTag = langTag,
                     fontScale = settings.uiFontScale.scale,
@@ -486,21 +516,25 @@ fun main(args: Array<String>) {
                         MotionBudget.Paused
                     }
                     CompositionLocalProvider(LocalPlatform provides DesktopPlatform, LocalMotionBudget provides motion) {
-                        MainScaffold(
-                            settings = settings,
-                            configRepository = configRepository,
-                            onToggleConnection = { DesktopVpn.toggle(configRepository) },
-                            onImportZsx = { importLockedConfig() },
-                            onActiveServerChanged = { reconnectIfRunning() },
-                            onUpdateSettings = { transform -> desktopSettings.update(transform) },
-                            onLanguage = { lang -> desktopSettings.update { it.copy(language = lang) } },
-                        )
-                        val passwordRequest by AdminPassword.request.collectAsState()
-                        passwordRequest?.let { request ->
-                            LaunchedEffect(request) {
-                                windowVisible = true
-                                raiseWindow++
-                            }
+                        val dropScope = rememberCoroutineScope()
+                        val dropTarget = remember { fileDropTarget(dropScope) }
+                        androidx.compose.foundation.layout.Box(
+                            androidx.compose.ui.Modifier
+                                .fillMaxSize()
+                                .dragAndDropTarget(shouldStartDragAndDrop = ::carriesFiles, target = dropTarget),
+                            propagateMinConstraints = true,
+                        ) {
+                            MainScaffold(
+                                settings = settings,
+                                configRepository = configRepository,
+                                onToggleConnection = { DesktopVpn.toggle(configRepository) },
+                                onImportZsx = { importLockedConfig() },
+                                onActiveServerChanged = { reconnectIfRunning() },
+                                onUpdateSettings = { transform -> desktopSettings.update(transform) },
+                                onLanguage = { lang -> desktopSettings.update { it.copy(language = lang) } },
+                            )
+                        }
+                        passwordWanted?.let { request ->
                             AdminPasswordDialog(
                                 request.retry,
                                 offerRemember = dev.cluvex.zedsecure.desktop.core.Os.current == dev.cluvex.zedsecure.desktop.core.Os.LINUX,
@@ -512,6 +546,22 @@ fun main(args: Array<String>) {
         }
     }
 }
+
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+private fun carriesFiles(event: androidx.compose.ui.draganddrop.DragAndDropEvent): Boolean =
+    event.dragData() is androidx.compose.ui.draganddrop.DragData.FilesList
+
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+private fun fileDropTarget(scope: kotlinx.coroutines.CoroutineScope) =
+    object : androidx.compose.ui.draganddrop.DragAndDropTarget {
+        override fun onDrop(event: androidx.compose.ui.draganddrop.DragAndDropEvent): Boolean {
+            val paths = (event.dragData() as? androidx.compose.ui.draganddrop.DragData.FilesList)
+                ?.readFiles().orEmpty()
+            if (paths.isEmpty()) return false
+            scope.launch(kotlinx.coroutines.Dispatchers.IO) { DesktopPlatform.acceptDropped(paths) }
+            return true
+        }
+    }
 
 internal fun wireDesktopServices(
     configRepository: ConfigRepository,
@@ -530,6 +580,9 @@ internal fun wireDesktopServices(
 
     dev.cluvex.zedsecure.core.CoreProbe.measureDelay = { url -> DesktopProbe.measureDelay(url) }
 
+    dev.cluvex.zedsecure.ui.servers.Ikev2CertBridge.systemEngineAvailable = {
+        dev.cluvex.zedsecure.desktop.core.DesktopIkev2.availableHere()
+    }
     dev.cluvex.zedsecure.core.AutoSelect.readStatus = {
         dev.cluvex.zedsecure.desktop.platform.DesktopStats.latestAutoSelect
     }
@@ -542,9 +595,14 @@ internal fun wireDesktopServices(
         dev.cluvex.zedsecure.domain.config.XrayJsonBuilder.BuildOptions(useSystemCa = desktopSettings.settings.value.useSystemCa)
     }
 
-    dev.cluvex.zedsecure.data.assets.GeoAutoFetch.start(background, dev.cluvex.zedsecure.desktop.core.DesktopGeoAssets) {
-        desktopSettings.settings.value
-    }
+    dev.cluvex.zedsecure.domain.config.RoutingMigration
+        .matchGeoSource(desktopSettings.settings.value, System.getProperty("user.country"))
+        ?.let { matched -> desktopSettings.update { matched } }
+    dev.cluvex.zedsecure.data.assets.GeoAutoFetch.start(
+        background,
+        dev.cluvex.zedsecure.desktop.core.DesktopGeoAssets,
+        desktopSettings.settings,
+    )
     background.launch {
         dev.cluvex.zedsecure.data.assets.GeoAutoFetch.ready.collect { DesktopVpn.reconnect(configRepository) }
     }

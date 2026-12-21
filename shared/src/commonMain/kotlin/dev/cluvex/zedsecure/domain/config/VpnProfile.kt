@@ -3,6 +3,7 @@
 package dev.cluvex.zedsecure.domain.config
 
 import dev.cluvex.zedsecure.crypto.ZsxCrypto
+import dev.cluvex.zedsecure.platform.ConcurrentMap
 import kotlin.io.encoding.Base64
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -72,6 +73,10 @@ sealed interface ProfileSource {
     @Serializable
     @SerialName("sing_box_config")
     data class SingBoxConfig(val json: String) : ProfileSource
+
+    @Serializable
+    @SerialName("aether")
+    data class Aether(val settings: AetherProfile) : ProfileSource
 }
 
 @Serializable
@@ -115,6 +120,10 @@ data class VpnProfile(
 
     val isIkev2: Boolean get() = source is ProfileSource.Ikev2
 
+    val ikev2OnSingBox: Boolean get() = (source as? ProfileSource.Ikev2)?.settings?.onSingBox == true
+
+    val isSystemIkev2: Boolean get() = isIkev2 && !ikev2OnSingBox
+
     val isProxyChain: Boolean get() = source is ProfileSource.ProxyChain
 
     val isAutoSelect: Boolean get() = source is ProfileSource.AutoSelect
@@ -122,6 +131,10 @@ data class VpnProfile(
     val isSingBox: Boolean get() = source is ProfileSource.SingBox
 
     val isSingBoxConfig: Boolean get() = source is ProfileSource.SingBoxConfig
+
+    val isAether: Boolean get() = source is ProfileSource.Aether
+
+    fun aetherSettings(): AetherProfile? = (source as? ProfileSource.Aether)?.settings
 
     val engineLabel: String
         get() = engineLabelOf(source)
@@ -153,7 +166,7 @@ data class VpnProfile(
 
     val isManagedTunnel: Boolean
         get() = isPsiphon || isDnsTunnel || isMasterDns || isTor || isSsh || isSniSpoof ||
-            isOpenConnect || isIkev2 || isCrossChain || isSingBoxConfig
+            isOpenConnect || isSystemIkev2 || isCrossChain || isSingBoxConfig || isAether
 
     val isDnsBasedTunnel: Boolean get() = isDnsTunnel || isMasterDns
 
@@ -175,23 +188,25 @@ data class VpnProfile(
         get() = when (source) {
             is ProfileSource.Link, is ProfileSource.RawJson, is ProfileSource.Sealed,
             is ProfileSource.ProxyChain, is ProfileSource.SingBox,
-            is ProfileSource.Psiphon, is ProfileSource.Tor -> true
-            else -> false
+            is ProfileSource.Psiphon, is ProfileSource.Tor, is ProfileSource.Aether -> true
+            else -> ikev2OnSingBox
         }
 
     val canDialThroughProxy: Boolean
         get() = when (source) {
             is ProfileSource.Tor, is ProfileSource.Psiphon -> true
+            is ProfileSource.Aether -> true
             is ProfileSource.Link, is ProfileSource.RawJson, is ProfileSource.Sealed,
             is ProfileSource.ProxyChain, is ProfileSource.SingBox -> true
-            else -> false
+            else -> ikev2OnSingBox
         }
 
     val carrierRelaysUdp: Boolean
         get() = when (source) {
             is ProfileSource.Link, is ProfileSource.RawJson, is ProfileSource.Sealed,
-            is ProfileSource.ProxyChain, is ProfileSource.SingBox, is ProfileSource.Psiphon -> true
-            else -> false
+            is ProfileSource.ProxyChain, is ProfileSource.SingBox, is ProfileSource.Psiphon,
+            is ProfileSource.Aether -> true
+            else -> ikev2OnSingBox
         }
 
     fun crossChainSettings(): Pair<String, String>? =
@@ -199,11 +214,16 @@ data class VpnProfile(
 
     val isEditable: Boolean get() = !isLocked
 
+    fun runnable(): VpnProfile {
+        val settings = (source as? ProfileSource.Ikev2)?.settings ?: return this
+        return if (settings.onSingBox) copy(source = Ikev2SingBox.source(settings)) else this
+    }
+
     fun unsealed(): VpnProfile {
-        val src = source as? ProfileSource.Sealed ?: return this
+        val src = source as? ProfileSource.Sealed ?: return runnable()
         val payload = runCatching { ZsxCrypto.open(Base64.decode(src.zsxBase64), password = null) }.getOrNull() ?: return this
         val inner = sourceOfPayload(payload) ?: return this
-        return copy(source = inner)
+        return copy(source = inner).runnable()
     }
 
     fun rawPayload(): String? = when (val src = source) {
@@ -229,6 +249,8 @@ data class VpnProfile(
 
         is ProfileSource.SingBox -> src.link ?: src.json
         is ProfileSource.SingBoxConfig -> src.json
+
+        is ProfileSource.Aether -> AetherLink.build(name, src.settings)
     }
 
     fun toXrayConfigJson(
@@ -249,6 +271,7 @@ data class VpnProfile(
             src.json,
             forSpeedtest = forSpeedtest,
             geoAssetsAvailable = options.geoAssetsAvailable,
+            options = options,
         )
         is ProfileSource.Sealed ->
             configJsonFromPayload(
@@ -261,7 +284,9 @@ data class VpnProfile(
         is ProfileSource.DnsTunnel -> throw IllegalStateException("DNS-tunnel profiles do not build Xray config")
         is ProfileSource.MasterDns -> throw IllegalStateException("MasterDNS profiles do not build Xray config")
         is ProfileSource.OpenConnect -> throw IllegalStateException("OpenConnect profiles do not build Xray config")
-        is ProfileSource.Ikev2 -> throw IllegalStateException("IKEv2 profiles do not build Xray config")
+        is ProfileSource.Ikev2 ->
+            if (src.settings.onSingBox) runnable().toXrayConfigJson(options, forSpeedtest)
+            else throw IllegalStateException("IKEv2 profiles do not build Xray config")
         is ProfileSource.Tor -> throw IllegalStateException("Tor profiles do not build Xray config")
         is ProfileSource.Ssh -> throw IllegalStateException("SSH profiles do not build Xray config")
 
@@ -287,11 +312,14 @@ data class VpnProfile(
             throw IllegalStateException("sing-box configs run on the sing-box engine")
         }
 
+        is ProfileSource.Aether -> throw IllegalStateException("Aether profiles run on the Aether engine")
+
         is ProfileSource.SniSpoof -> if (CustomConfig.looksLikeCustomJson(src.settings.link)) {
             XrayJsonBuilder.normalizeRawJson(
                 src.settings.link,
                 forSpeedtest = forSpeedtest,
                 geoAssetsAvailable = options.geoAssetsAvailable,
+                options = options,
             )
         } else {
             XrayJsonBuilder.build(
@@ -307,6 +335,24 @@ data class VpnProfile(
         const val ENGINE_SINGBOX = "sing-box"
         const val ENGINE_CHAIN = "Chain"
         const val ENGINE_AUTO = "Auto"
+        const val ENGINE_AETHER = "Aether"
+
+        fun fromAether(settings: AetherProfile, id: String, addedAt: Long, name: String, subscriptionId: String = ""): VpnProfile {
+            val endpoint = settings.pinnedEndpoint()
+            return VpnProfile(
+                id = id,
+                name = name.ifBlank { if (settings.warpUsed) "WARP · ${settings.label}" else settings.label },
+                protocol = "AETHER",
+                address = endpoint?.host ?: "warp",
+                port = endpoint?.port ?: 0,
+                transportLabel = settings.label,
+                source = ProfileSource.Aether(settings),
+                addedAt = addedAt,
+                subscriptionId = subscriptionId,
+            )
+        }
+
+        private const val IKE_PORT = 500
 
         fun fromPsiphon(
             settings: PsiphonProfile,
@@ -384,8 +430,8 @@ data class VpnProfile(
             name = name.ifBlank { "IKEv2 ${settings.server}" },
             protocol = "IKEV2",
             address = settings.server,
-            port = 0,
-            transportLabel = "IKEv2",
+            port = if (settings.onSingBox) IKE_PORT else 0,
+            transportLabel = if (settings.onSingBox) "IKEv2 · sing-box" else "IKEv2",
             source = ProfileSource.Ikev2(settings),
             addedAt = addedAt,
         )
@@ -488,12 +534,13 @@ data class VpnProfile(
             address = "cross",
             port = 0,
 
-            transportLabel = if (innerName.isNotBlank() && outerName.isNotBlank()) {
-                "$innerName \u2192 $outerName"
-            } else "Cross chain",
+            transportLabel = crossChainLabel(innerName, outerName),
             source = ProfileSource.CrossChain(innerId = innerId, outerId = outerId),
             addedAt = addedAt,
         )
+
+        fun crossChainLabel(innerName: String, outerName: String): String =
+            if (innerName.isNotBlank() && outerName.isNotBlank()) "$outerName \u2192 $innerName" else "Cross chain"
 
         fun fromSniSpoof(settings: SniSpoofProfile, id: String, addedAt: Long, name: String): VpnProfile {
             val custom = CustomConfig.looksLikeCustomJson(settings.link)
@@ -535,15 +582,16 @@ data class VpnProfile(
             is ProfileSource.MasterDns -> "MasterDNS"
             is ProfileSource.Ssh -> "SSH"
             is ProfileSource.OpenConnect -> "OpenConnect"
-            is ProfileSource.Ikev2 -> "IKEv2"
+            is ProfileSource.Ikev2 -> if (src.settings.onSingBox) ENGINE_SINGBOX else "IKEv2"
             is ProfileSource.SniSpoof -> "Xray · SNI"
             is ProfileSource.CrossChain -> ENGINE_CHAIN
             is ProfileSource.AutoSelect -> ENGINE_AUTO
             is ProfileSource.Sealed -> sealedEngineLabel(src.zsxBase64)
             is ProfileSource.RawJson, is ProfileSource.ProxyChain -> ENGINE_XRAY
+            is ProfileSource.Aether -> ENGINE_AETHER
         }
 
-        private val sealedLabels = java.util.concurrent.ConcurrentHashMap<String, String>()
+        private val sealedLabels = ConcurrentMap<String, String>()
 
         private fun sealedEngineLabel(zsx: String): String = sealedLabels.getOrPut(zsx) {
             val payload = runCatching { ZsxCrypto.open(Base64.decode(zsx), password = null) }.getOrNull()
@@ -559,6 +607,7 @@ data class VpnProfile(
             if (SniSpoofLink.isSniSpoofLink(text)) {
                 return SniSpoofLink.parse(text)?.second?.let { ProfileSource.SniSpoof(it) }
             }
+            if (AetherLink.handles(text)) return AetherLink.parse(text)?.second?.let { ProfileSource.Aether(it) }
             when (SingBoxJson.shapeOf(text)) {
                 SingBoxJson.Shape.FullConfig -> return ProfileSource.SingBoxConfig(text)
                 SingBoxJson.Shape.None -> Unit
@@ -587,6 +636,7 @@ data class VpnProfile(
                     trimmed,
                     forSpeedtest = forSpeedtest,
                     geoAssetsAvailable = options.geoAssetsAvailable,
+                    options = options,
                 )
             } else if (SingBoxLinks.handles(trimmed)) {
                 val parsed = SingBoxLinks.parse(trimmed)
@@ -610,6 +660,11 @@ data class VpnProfile(
             subscriptionId: String = "",
             name: String? = null,
         ): VpnProfile {
+            if (AetherLink.handles(link)) {
+                val (linkName, settings) = AetherLink.parse(link) ?: throw ConfigParseException("Invalid Aether link")
+                return fromAether(settings, id, addedAt, name?.takeIf { it.isNotBlank() } ?: linkName, subscriptionId)
+                    .copy(isLocked = locked)
+            }
             if (SingBoxLinks.handles(link)) {
                 val parsed = SingBoxLinks.parse(link)
                 val server = SingBoxJson.servers(parsed.fragment).firstOrNull()
@@ -618,6 +673,15 @@ data class VpnProfile(
                     .copy(isLocked = locked)
             }
             val parsed = ConfigParser.parse(link)
+            if (parsed.isWarp) {
+                return fromAether(
+                    AetherWarp.fromServer(parsed),
+                    id,
+                    addedAt,
+                    name?.takeIf { it.isNotBlank() } ?: parsed.remark.ifBlank { AetherWarp.NAME },
+                    subscriptionId,
+                ).copy(isLocked = locked)
+            }
             val profile = if (parsed.runOnSingBox && SingBoxConvert.canRun(parsed)) {
                 val tag = SingBoxConvert.tagOf(parsed)
                 VpnProfile(

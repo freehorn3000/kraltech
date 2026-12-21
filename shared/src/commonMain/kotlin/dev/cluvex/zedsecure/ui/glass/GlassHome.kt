@@ -57,6 +57,8 @@ import androidx.compose.ui.unit.sp
 import dev.cluvex.zedsecure.data.net.NetworkInfo
 import dev.cluvex.zedsecure.domain.model.ConnectionState
 import dev.cluvex.zedsecure.domain.model.GlassConnect
+import dev.cluvex.zedsecure.platform.currentTimeMillis
+import dev.cluvex.zedsecure.platform.fmtLatin
 import dev.cluvex.zedsecure.shared.resources.Res
 import dev.cluvex.zedsecure.shared.resources.action_connect
 import dev.cluvex.zedsecure.shared.resources.action_disconnect
@@ -91,6 +93,8 @@ import dev.cluvex.zedsecure.ui.bento.BentoActiveServer
 import dev.cluvex.zedsecure.ui.bento.BentoFlag
 import dev.cluvex.zedsecure.ui.connection.ConnectionUiState
 import dev.cluvex.zedsecure.ui.format.ltrIsolate
+import dev.cluvex.zedsecure.ui.home.ServerFlag
+import dev.cluvex.zedsecure.ui.home.serverFlagOf
 import dev.cluvex.zedsecure.ui.platform.appVerticalScroll
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.stringResource
@@ -196,7 +200,11 @@ fun GlassHome(
                     .padding(horizontal = 20.dp)
                     .clickable(remember { MutableInteractionSource() }, null, onClick = onStatusTap),
             )
-            ServerLine(active, showLocation, onBrowseConfigs)
+            ServerLine(
+                active = active,
+                flag = serverFlagOf(info, active?.country, live && showConnectionInfo).takeIf { showLocation && it.shown },
+                onBrowse = onBrowseConfigs,
+            )
             if (!lockedNote.isNullOrBlank()) {
                 Text(
                     lockedNote,
@@ -255,7 +263,7 @@ fun GlassHome(
 }
 
 @Composable
-private fun ServerLine(active: BentoActiveServer?, showLocation: Boolean, onBrowse: () -> Unit) {
+private fun ServerLine(active: BentoActiveServer?, flag: ServerFlag?, onBrowse: () -> Unit) {
     val c = Glass.colors
     Row(
         Modifier
@@ -270,8 +278,8 @@ private fun ServerLine(active: BentoActiveServer?, showLocation: Boolean, onBrow
         if (active == null) {
             Text(stringResource(Res.string.glass_choose_server), style = GlassType.subhead().copy(fontWeight = FontWeight.SemiBold), color = c.tint, maxLines = 1)
         } else {
-            if (showLocation && active.country != null) {
-                BentoFlag(active.country, size = 17.dp, corner = 9.dp, container = c.fill2, content = c.label)
+            if (flag != null) {
+                BentoFlag(flag.country, size = 17.dp, corner = 9.dp, container = c.fill2, content = c.label)
             }
             Text(
                 active.name,
@@ -405,7 +413,7 @@ private fun HeroDigits(timer: String, ui: ConnectionUiState, room: Dp) {
                 fontSize = size.sp,
                 lineHeight = (size * 1.1f).sp,
                 fontWeight = FontWeight.Normal,
-                letterSpacing = (-size / 36f).sp,
+                letterSpacing = if (Glass.latin) (-size / 36f).sp else 0.sp,
             ),
             color = c.label,
             maxLines = 1,
@@ -437,14 +445,14 @@ private fun ConnectionCard(
     val c = Glass.colors
     val testing = live && (info.loading || info.pingLoading || info.placeLoading)
     var updatedAt by remember { mutableLongStateOf(0L) }
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var now by remember { mutableLongStateOf(currentTimeMillis()) }
     LaunchedEffect(testing, info.ipv4, info.pingMs) {
-        if (!testing && live && (info.ipv4 != null || info.pingMs != null)) updatedAt = System.currentTimeMillis()
+        if (!testing && live && (info.ipv4 != null || info.pingMs != null)) updatedAt = currentTimeMillis()
     }
     LaunchedEffect(live) {
         if (!live) updatedAt = 0L
         while (live) {
-            now = System.currentTimeMillis()
+            now = currentTimeMillis()
             delay(30_000)
         }
     }
@@ -614,7 +622,7 @@ private fun PingLine(live: Boolean, ms: Int?, failed: Boolean, loading: Boolean,
             loading -> Skeleton(animate, width = 54.dp)
             value == null -> Text("—", style = GlassType.subhead().copy(fontWeight = FontWeight.SemiBold), color = c.label3)
             value <= 0 -> Text(stringResource(Res.string.glass_timeout), style = GlassType.subhead().copy(fontWeight = FontWeight.SemiBold), color = c.red, maxLines = 1)
-            else -> Text(ltrIsolate(String.format(java.util.Locale.US, "%d ms", value)), style = GlassType.subhead().copy(fontWeight = FontWeight.SemiBold), color = c.pingColor(value), maxLines = 1)
+            else -> Text(ltrIsolate("%d ms".fmtLatin(value)), style = GlassType.subhead().copy(fontWeight = FontWeight.SemiBold), color = c.pingColor(value), maxLines = 1)
         }
     }
 }
@@ -713,7 +721,7 @@ private fun SpeedModule(
             Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(
                     ltrIsolate(value),
-                    style = GlassType.largeTitle().copy(fontSize = 30.sp, lineHeight = 34.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.5).sp),
+                    style = GlassType.largeTitle().copy(fontSize = 30.sp, lineHeight = 34.sp, fontWeight = FontWeight.SemiBold, letterSpacing = if (Glass.latin) (-0.5).sp else 0.sp),
                     color = c.label,
                     maxLines = 1,
                 )
@@ -724,22 +732,20 @@ private fun SpeedModule(
 }
 
 fun glassRate(bytesPerSecond: Long): Pair<String, String> {
-    val us = java.util.Locale.US
     return when {
-        bytesPerSecond < 1_024 -> String.format(us, "%d", bytesPerSecond.coerceAtLeast(0)) to "B/s"
+        bytesPerSecond < 1_024 -> "%d".fmtLatin(bytesPerSecond.coerceAtLeast(0)) to "B/s"
         bytesPerSecond < 1_048_576 -> {
             val kb = bytesPerSecond / 1024.0
-            (if (kb < 10) String.format(us, "%.1f", kb) else String.format(us, "%d", kb.toInt())) to "KB/s"
+            (if (kb < 10) "%.1f".fmtLatin(kb) else "%d".fmtLatin(kb.toInt())) to "KB/s"
         }
-        bytesPerSecond < 1_073_741_824 -> String.format(us, "%.1f", bytesPerSecond / 1_048_576.0) to "MB/s"
-        else -> String.format(us, "%.2f", bytesPerSecond / 1_073_741_824.0) to "GB/s"
+        bytesPerSecond < 1_073_741_824 -> "%.1f".fmtLatin(bytesPerSecond / 1_048_576.0) to "MB/s"
+        else -> "%.2f".fmtLatin(bytesPerSecond / 1_073_741_824.0) to "GB/s"
     }
 }
 
 fun glassElapsed(totalSeconds: Int): String {
-    val us = java.util.Locale.US
     val h = totalSeconds / 3600
     val m = (totalSeconds % 3600) / 60
     val sec = totalSeconds % 60
-    return if (h > 0) String.format(us, "%d:%02d:%02d", h, m, sec) else String.format(us, "%02d:%02d", m, sec)
+    return if (h > 0) "%d:%02d:%02d".fmtLatin(h, m, sec) else "%02d:%02d".fmtLatin(m, sec)
 }

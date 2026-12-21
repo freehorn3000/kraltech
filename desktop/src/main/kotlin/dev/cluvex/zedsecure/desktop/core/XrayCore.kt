@@ -15,9 +15,14 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.concurrent.TimeUnit
 
-class XrayCore(private val workDir: File, private val engineCgroup: String? = null) {
+class XrayCore(
+    private val workDir: File,
+    private val engineCgroup: String? = null,
+    private val reportConnections: Boolean = true,
+) {
     @Volatile private var process: Process? = null
     @Volatile private var stopped = false
+    @Volatile private var config: File? = null
     private val lock = Any()
 
     val isRunning: Boolean get() = process?.isAlive == true
@@ -26,18 +31,35 @@ class XrayCore(private val workDir: File, private val engineCgroup: String? = nu
 
     fun start(configJson: String, configName: String = "xray-config.json"): Boolean {
         logSource = dev.cluvex.zedsecure.core.LogSource.Xray
-        val cfg = File(workDir, configName).apply { writeText(configJson) }
+        val cfg = write(configName, configJson)
         return launch(localPorts(configJson)) { bin -> arrayOf(bin.absolutePath, "run", "-c", cfg.absolutePath) }
+            .also { started -> if (!started) dropConfig() }
     }
 
     fun startSingBox(configJson: String): Boolean {
         logSource = dev.cluvex.zedsecure.core.LogSource.SingBox
-        val cfg = File(workDir, "sing-box-config.json").apply { writeText(configJson) }
+        val cfg = write("sing-box-config.json", configJson)
         val dir = File(workDir, "sing-box").apply { mkdirs() }
         return launch(localPorts(configJson)) { bin -> arrayOf(bin.absolutePath, "singbox", "-c", cfg.absolutePath, "-D", dir.absolutePath) }
+            .also { started -> if (!started) dropConfig() }
+    }
+
+    private fun write(name: String, text: String): File =
+        File(workDir, name).also { file ->
+            file.writeText(text)
+            config = file
+        }
+
+    private fun dropConfig() {
+        config?.delete()
+        config = null
     }
 
     private fun echo(source: dev.cluvex.zedsecure.core.LogSource, line: String) {
+        if (line.startsWith(CONN_PREFIX)) {
+            dev.cluvex.zedsecure.core.ConnectionFeed.pushLine(line.substring(CONN_PREFIX.length))
+            return
+        }
         println("[xray] $line")
         if (line.isNotBlank()) {
             val text = line.replace(Regex("^\\d{4}/\\d\\d/\\d\\d \\d\\d:\\d\\d:\\d\\d(\\.\\d+)? "), "")
@@ -55,7 +77,10 @@ class XrayCore(private val workDir: File, private val engineCgroup: String? = nu
             val started = EngineCgroup.start(
                 ProcessBuilder(*command(bin))
                     .directory(workDir)
-                    .apply { environment()["XRAY_LOCATION_ASSET"] = DesktopGeoAssets.dir.absolutePath },
+                    .apply {
+                        environment()["XRAY_LOCATION_ASSET"] = DesktopGeoAssets.dir.absolutePath
+                        if (reportConnections) environment()["ZEDSECURE_CONNS"] = "1"
+                    },
                 engineCgroup,
             )
             val kept = synchronized(lock) {
@@ -103,11 +128,14 @@ class XrayCore(private val workDir: File, private val engineCgroup: String? = nu
         val running = synchronized(lock) {
             stopped = true
             process.also { process = null }
-        } ?: return
-        stopProcess(running)
+        }
+        running?.let { stopProcess(it) }
+        dropConfig()
     }
 
     companion object {
+        private const val CONN_PREFIX = "zedconn "
+
         private const val READY_TIMEOUT_MS = 20_000L
         private val LOCAL_LISTEN = setOf("127.0.0.1", "localhost", "::1", "0.0.0.0", "::", "")
 

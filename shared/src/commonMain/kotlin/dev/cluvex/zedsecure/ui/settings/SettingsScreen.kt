@@ -24,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.launch
 import dev.cluvex.zedsecure.ui.motion.transitionDecoration
 import dev.cluvex.zedsecure.ui.onboarding.TourTargets
@@ -87,6 +88,7 @@ import dev.cluvex.zedsecure.ui.platform.appVerticalScroll
 enum class SettingsPage {
     Root, Ui, Vpn, Core, Routing, PerApp, Mux, Fragment, Observatory, Advanced, Mode, Assets, SingBox,
     DnsProtocols, Tor, TorBridges, Ssh, Support, SpeedTest, Map, Privacy, Monitor, Ai, AiChat, NavBar, DnsScanner, About,
+    NoirStyle,
 }
 
 @Composable
@@ -122,6 +124,8 @@ fun SettingsScreen(
 ) {
     var page by rememberSaveable { mutableStateOf(SettingsPage.Root) }
 
+    var noirFrom by rememberSaveable { mutableStateOf(SettingsPage.Root) }
+
     var deepLinked by rememberSaveable { mutableStateOf(false) }
 
     androidx.compose.runtime.LaunchedEffect(initialPage) {
@@ -142,6 +146,7 @@ fun SettingsScreen(
             }
             page == SettingsPage.TorBridges -> page = SettingsPage.Tor
             page == SettingsPage.NavBar -> page = SettingsPage.Ui
+            page == SettingsPage.NoirStyle -> page = noirFrom
             else -> {
                 deepLinked = false
                 page = SettingsPage.Root
@@ -191,7 +196,23 @@ fun SettingsScreen(
     ) {
     stateHolder.SaveableStateProvider(shown) {
         when (shown) {
-            SettingsPage.Root -> if (settings.appDesign == AppDesign.Glass) {
+            SettingsPage.Root -> if (settings.appDesign == AppDesign.Noir) {
+                dev.cluvex.zedsecure.ui.noir.NoirSettingsRoot(
+                    settings = settings,
+                    contentPadding = contentPadding,
+                    modifier = modifier,
+                    onOpen = { page = it },
+                    onAbout = { page = SettingsPage.About },
+                    onCustomize = {
+                        noirFrom = SettingsPage.Root
+                        page = SettingsPage.NoirStyle
+                    },
+                    onReplayTour = onReplayTour,
+                    onReplaySetup = onReplaySetup,
+                    onOpenVault = onOpenVault,
+                    hasAi = ai != null,
+                )
+            } else if (settings.appDesign == AppDesign.Glass) {
                 GlassRoot(
                     settings = settings,
                     contentPadding = contentPadding,
@@ -228,8 +249,12 @@ fun SettingsScreen(
                     hasAi = ai != null,
                 )
             }
-            SettingsPage.Ui -> UiPage(settings, contentPadding, modifier, onUpdate, onLanguage) { page = it }
+            SettingsPage.Ui -> UiPage(settings, contentPadding, modifier, onUpdate, onLanguage) {
+                if (it == SettingsPage.NoirStyle) noirFrom = SettingsPage.Ui
+                page = it
+            }
             SettingsPage.NavBar -> NavBarSettingsPage(settings, contentPadding, modifier, onUpdate)
+            SettingsPage.NoirStyle -> dev.cluvex.zedsecure.ui.noir.NoirCustomizePage(settings, contentPadding, modifier, onUpdate)
             SettingsPage.Vpn -> VpnPage(settings, contentPadding, modifier, onUpdate, mtuHint)
             SettingsPage.Core -> CorePage(settings, contentPadding, modifier, onUpdate)
             SettingsPage.Mux -> MuxPage(settings, contentPadding, modifier, onUpdate)
@@ -330,7 +355,7 @@ private fun Modifier.statusBarScrim(color: androidx.compose.ui.graphics.Color, h
 
 private fun pageDepth(page: SettingsPage): Int = when (page) {
     SettingsPage.Root -> 0
-    SettingsPage.TorBridges, SettingsPage.NavBar -> 2
+    SettingsPage.TorBridges, SettingsPage.NavBar, SettingsPage.NoirStyle -> 2
     else -> 1
 }
 
@@ -360,7 +385,6 @@ private fun RootPage(
     ) {
         SettingsHero(
             title = stringResource(Res.string.settings_title),
-            tagline = stringResource(Res.string.settings_hero_tagline),
             reduceMotion = settings.reduceMotion,
         )
 
@@ -784,6 +808,7 @@ private fun BentoRoot(
             AppDesign.Pixel -> Res.string.home_design_pixel
             AppDesign.Old -> Res.string.home_design_old
             AppDesign.Glass -> Res.string.glass_design_name
+            AppDesign.Noir -> Res.string.noir_settings_design_name
         },
     )
     val paletteName = stringResource(
@@ -1007,8 +1032,9 @@ private fun BentoRoot(
             title = stringResource(Res.string.title_advanced),
             summary = stringResource(Res.string.summary_advanced),
             art = SettingsArts.Advanced,
-            keywords = listOf(
-                stringResource(Res.string.title_pref_is_booted),
+            keywords = listOfNotNull(
+                stringResource(if (platform.isComputer) Res.string.auto_connect_at_start_title else Res.string.title_pref_is_booted),
+                if (platform.isComputer) stringResource(Res.string.start_in_tray_title) else null,
                 stringResource(Res.string.title_pref_delay_test_url),
                 stringResource(Res.string.title_pref_real_ping_concurrency),
                 stringResource(Res.string.title_pref_ip_api_url),
@@ -1448,6 +1474,7 @@ private fun SshPage(
                 onUpdate { it.copy(sshMaxChannels = v.coerceIn(1, 64)) }
             }
         }
+        SshSavedKeys()
     }
 }
 
@@ -1473,7 +1500,8 @@ private fun UiPage(
         val bentoDesign = s.appDesign == AppDesign.Bento
         val pixelFamily = s.appDesign == AppDesign.Pixel || oldHome
         val bentoSeeded = bentoDesign && s.bento.palette in BentoSeededPalettes
-        SettingsGroup(title = if (glassDesign) stringResource(Res.string.home_design_title) else null) {
+        val noirDesign = s.appDesign == AppDesign.Noir
+        SettingsGroup(title = if (glassDesign || noirDesign) stringResource(Res.string.home_design_title) else null) {
             AppDesignPicker(
                 selected = s.appDesign,
                 onSelect = { v -> onUpdate { it.copy(appDesign = v) } },
@@ -1489,6 +1517,14 @@ private fun UiPage(
             dev.cluvex.zedsecure.ui.glass.GlassFooter(stringResource(Res.string.design_settings_note))
             dev.cluvex.zedsecure.ui.glass.GlassAppearanceSection(s, onUpdate)
             dev.cluvex.zedsecure.ui.glass.GlassLookSection(s, onUpdate)
+        } else if (noirDesign) {
+            SettingsGroup {
+                SettingsMenuRow(
+                    title = stringResource(Res.string.noir_settings_customize_title),
+                    subtitle = stringResource(Res.string.noir_settings_customize_sub),
+                    art = SettingsArts.Appearance,
+                ) { onOpen(SettingsPage.NoirStyle) }
+            }
         } else {
             DesignColors(s, onUpdate, dynamicActive, pixelFamily, bentoSeeded)
         }
@@ -1576,7 +1612,7 @@ private fun UiPage(
                 selected = s.uiFontScale,
                 onSelected = { v -> onUpdate { it.copy(uiFontScale = v) } },
             )
-            FontPicker(s.uiFont) { font -> onUpdate { it.copy(uiFont = font) } }
+            if (!noirDesign) FontPicker(s.uiFont) { font -> onUpdate { it.copy(uiFont = font) } }
             ScaleRow(s.uiScale) { scale -> onUpdate { it.copy(uiScale = scale) } }
             SettingsSwitchRow(
                 title = stringResource(Res.string.title_pref_reduce_motion),
@@ -2135,16 +2171,7 @@ private fun VpnPage(
 
         if (LocalPlatform.current.choosesTunEngine && LocalPlatform.current.isComputer && LocalPlatform.current.isMac) {
             SettingsGroup {
-                SettingsListRow(
-                    title = stringResource(Res.string.tun_engine_title),
-                    options = listOf(
-                        false to stringResource(Res.string.tun_engine_zeptun_default),
-                        true to stringResource(Res.string.tun_engine_hev),
-                    ),
-                    selected = s.useHevOnMac,
-                    enabled = hevOn,
-                    onSelected = { v -> onUpdate { it.copy(useHevOnMac = v) } },
-                )
+                TunEngineRow(s, hevOn, onUpdate)
                 SettingsInfoRow(
                     stringResource(Res.string.tun_engine_title),
                     stringResource(Res.string.tun_engine_sub_mac),
@@ -2152,16 +2179,7 @@ private fun VpnPage(
             }
         } else if (LocalPlatform.current.choosesTunEngine && LocalPlatform.current.isComputer) {
             SettingsGroup {
-                SettingsListRow(
-                    title = stringResource(Res.string.tun_engine_title),
-                    options = listOf(
-                        false to stringResource(Res.string.tun_engine_hev_default),
-                        true to "zeptun",
-                    ),
-                    selected = s.useZepTun,
-                    enabled = hevOn,
-                    onSelected = { v -> onUpdate { it.copy(useZepTun = v) } },
-                )
+                TunEngineRow(s, hevOn, onUpdate)
                 SettingsInfoRow(
                     stringResource(Res.string.tun_engine_title),
                     stringResource(Res.string.tun_engine_sub_desktop),
@@ -2173,16 +2191,7 @@ private fun VpnPage(
                     stringResource(Res.string.title_pref_use_hev_tunnel),
                     stringResource(Res.string.summary_pref_hev_tunnel_always_on),
                 )
-                SettingsListRow(
-                    title = stringResource(Res.string.tun_engine_title),
-                    options = listOf(
-                        true to stringResource(Res.string.tun_engine_zeptun),
-                        false to stringResource(Res.string.tun_engine_hev),
-                    ),
-                    selected = s.useZepTun,
-                    enabled = hevOn,
-                    onSelected = { v -> onUpdate { it.copy(useZepTun = v) } },
-                )
+                TunEngineRow(s, hevOn, onUpdate)
                 SettingsInfoRow(
                     stringResource(Res.string.tun_engine_title),
                     stringResource(Res.string.tun_engine_sub),
@@ -2553,12 +2562,6 @@ private fun SingBoxPage(
                 onCheckedChange = { v -> onUpdate { it.copy(singBoxStrictRoute = v) } },
             )
             SettingsSwitchRow(
-                title = stringResource(Res.string.title_singbox_nat),
-                summary = stringResource(Res.string.summary_singbox_nat),
-                checked = s.singBoxEndpointIndependentNat,
-                onCheckedChange = { v -> onUpdate { it.copy(singBoxEndpointIndependentNat = v) } },
-            )
-            SettingsSwitchRow(
                 title = stringResource(Res.string.title_singbox_cache),
                 summary = stringResource(Res.string.summary_singbox_cache),
                 checked = s.singBoxStoreCache,
@@ -2781,6 +2784,7 @@ private fun AdvancedPage(
     modifier: Modifier,
     onUpdate: ((AppSettings) -> AppSettings) -> Unit,
 ) {
+    val onComputer = LocalPlatform.current.isComputer
     SettingsPageScaffold(
         title = stringResource(Res.string.title_advanced),
         art = SettingsArts.Advanced,
@@ -2790,11 +2794,19 @@ private fun AdvancedPage(
     ) {
         SettingsGroup {
             SettingsSwitchRow(
-                title = stringResource(Res.string.title_pref_is_booted),
-                summary = stringResource(Res.string.summary_pref_is_booted),
+                title = stringResource(if (onComputer) Res.string.auto_connect_at_start_title else Res.string.title_pref_is_booted),
+                summary = stringResource(if (onComputer) Res.string.auto_connect_at_start_summary else Res.string.summary_pref_is_booted),
                 checked = s.autoConnectOnBoot,
                 onCheckedChange = { v -> onUpdate { it.copy(autoConnectOnBoot = v) } },
             )
+            if (onComputer) {
+                SettingsSwitchRow(
+                    title = stringResource(Res.string.start_in_tray_title),
+                    summary = stringResource(Res.string.start_in_tray_summary),
+                    checked = s.startInTray,
+                    onCheckedChange = { v -> onUpdate { it.copy(startInTray = v) } },
+                )
+            }
             SettingsEditRow(
                 title = stringResource(Res.string.title_pref_delay_test_url),
                 value = s.delayTestUrl,
@@ -2967,6 +2979,39 @@ private fun subIntervalLabel(hours: Int): String = when {
 }
 
 @Composable
+private fun TunEngineRow(
+    s: AppSettings,
+    enabled: Boolean,
+    onUpdate: ((AppSettings) -> AppSettings) -> Unit,
+) {
+    val platform = LocalPlatform.current
+    if (!platform.choosesTunEngine) return
+    if (platform.isComputer && platform.isMac) {
+        SettingsListRow(
+            title = stringResource(Res.string.tun_engine_title),
+            options = listOf(
+                false to stringResource(Res.string.tun_engine_zeptun_default),
+                true to stringResource(Res.string.tun_engine_hev),
+            ),
+            selected = s.useHevOnMac,
+            enabled = enabled,
+            onSelected = { v -> onUpdate { it.copy(useHevOnMac = v) } },
+        )
+    } else {
+        SettingsListRow(
+            title = stringResource(Res.string.tun_engine_title),
+            options = listOf(
+                false to stringResource(Res.string.tun_engine_hev_default),
+                true to "zeptun",
+            ),
+            selected = s.useZepTun,
+            enabled = enabled,
+            onSelected = { v -> onUpdate { it.copy(useZepTun = v) } },
+        )
+    }
+}
+
+@Composable
 private fun ModePage(
     s: AppSettings,
     contentPadding: PaddingValues,
@@ -3000,6 +3045,9 @@ private fun ModePage(
                 selected = if (desktop && !tun && s.runMode == RunMode.Vpn) RunMode.SystemProxy else s.runMode,
                 onSelected = { v -> onUpdate { it.copy(runMode = v) } },
             )
+            if (s.runMode == RunMode.Vpn && (tun || !desktop)) {
+                TunEngineRow(s, enabled = true, onUpdate = onUpdate)
+            }
             if (desktop && tun && s.runMode == RunMode.Vpn) {
                 SettingsSwitchRow(
                     title = stringResource(Res.string.mode_tun_system_proxy),
