@@ -150,6 +150,14 @@ fun AccountScreen(
         }
     }
 
+    // A tap on the wallet top-up promotion notification opens the wallet.
+    val walletTick by AccountWalletOpen.requests.collectAsState()
+    LaunchedEffect(walletTick, ui.stage) {
+        if (ui.stage == AccountStage.Account && AccountWalletOpen.consume()) {
+            controller.openWallet()
+        }
+    }
+
     // در انتظار تأیید مدیر، وضعیت هر ۳۰ ثانیه خودکار بررسی می‌شود.
     LaunchedEffect(controller, ui.stage) {
         if (ui.stage == AccountStage.Pending) {

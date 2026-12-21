@@ -88,6 +88,27 @@ object AccountNoticesOpen {
 }
 
 /**
+ * A tap on the wallet top-up promotion notification asks the app to open the wallet.
+ * The account tab consumes the request once the dashboard is shown.
+ */
+object AccountWalletOpen {
+    private val _requests = MutableStateFlow(0L)
+    val requests = _requests.asStateFlow()
+    private var pending = false
+
+    fun request() {
+        pending = true
+        _requests.value = _requests.value + 1
+    }
+
+    fun consume(): Boolean {
+        val had = pending
+        pending = false
+        return had
+    }
+}
+
+/**
  * Reads new panel notices and volume warnings, and marks each one as seen so it is
  * never shown twice. Shared by the in-app host and the Android background job.
  */

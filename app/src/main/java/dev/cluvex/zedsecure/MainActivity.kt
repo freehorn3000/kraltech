@@ -254,6 +254,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         if (!handleDeepLink(intent)) handleIncomingZsx(intent)
         handleConnectRequest(intent)
         handleAccountNoticeIntent(intent)
+        handleAccountWalletIntent(intent)
     }
 
     private fun handleAccountNoticeIntent(intent: Intent?) {
@@ -261,6 +262,13 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         if (!intent.getBooleanExtra(dev.cluvex.zedsecure.core.AlertNotifications.EXTRA_OPEN_NOTICES, false)) return
         intent.removeExtra(dev.cluvex.zedsecure.core.AlertNotifications.EXTRA_OPEN_NOTICES)
         dev.cluvex.zedsecure.ui.account.AccountNoticesOpen.request()
+    }
+
+    private fun handleAccountWalletIntent(intent: Intent?) {
+        if (intent == null) return
+        if (!intent.getBooleanExtra(dev.cluvex.zedsecure.core.WalletTopUpNotification.EXTRA_OPEN_WALLET, false)) return
+        intent.removeExtra(dev.cluvex.zedsecure.core.WalletTopUpNotification.EXTRA_OPEN_WALLET)
+        dev.cluvex.zedsecure.ui.account.AccountWalletOpen.request()
     }
 
     private fun handleDeepLink(intent: Intent?): Boolean {
@@ -334,6 +342,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             handleConnectRequest(intent)
         }
         handleAccountNoticeIntent(intent)
+        handleAccountWalletIntent(intent)
         val repo = (application as ZedSecureApp).container.settingsRepository
         enableEdgeToEdge()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
