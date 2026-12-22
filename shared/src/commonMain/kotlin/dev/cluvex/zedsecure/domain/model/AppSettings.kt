@@ -305,7 +305,7 @@ data class AppSettings(
 
     val uiFontScale: UiFontScale = UiFontScale.Normal,
 
-    val uiFont: UiFont = UiFont.Auto,
+    val uiFont: UiFont = UiFont.System,
 
     val uiScale: Float = UiScale.DEFAULT,
     val trafficCardStyle: TrafficCardStyle = TrafficCardStyle.Cards,

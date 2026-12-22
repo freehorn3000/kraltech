@@ -870,7 +870,7 @@ class AccountController(
      * Registers a card-transfer top-up. The panel keeps it "pending" until an operator
      * approves the real bank transfer, so the balance never grows from a receipt alone.
      */
-    fun submitTopUp(amountTomanText: String, refCode: String, withReceipt: Boolean) {
+    fun submitTopUp(amountTomanText: String, withReceipt: Boolean) {
         val amount = amountTomanText.filter { it in '0'..'9' }.toLongOrNull()
         if (amount == null || amount < 1_000) {
             update { it.copy(error = "مبلغ شارژ باید دست‌کم ۱٬۰۰۰ تومان باشد") }
@@ -878,11 +878,6 @@ class AccountController(
         }
         if (amount > 10_000_000) {
             update { it.copy(error = "حداکثر مبلغ هر شارژ ۱۰٬۰۰۰٬۰۰۰ تومان است") }
-            return
-        }
-        val code = refCode.trim()
-        if (code.length < 4) {
-            update { it.copy(error = "شماره پیگیری انتقال را کامل وارد کنید") }
             return
         }
         val current = _state.value
@@ -918,7 +913,7 @@ class AccountController(
                 return@launch
             }
             try {
-                val topup = client.createTopup(amount, code, fileId)
+                val topup = client.createTopup(amount, "", fileId)
                 _state.value = _state.value.copy(
                     busy = false,
                     uploading = false,

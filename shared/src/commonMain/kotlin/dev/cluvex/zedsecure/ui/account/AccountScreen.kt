@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -257,7 +259,6 @@ fun AccountScreen(
                         onLogout = controller::logout,
                         onOrder = controller::openOrder,
                         onUsage = controller::openUsage,
-                        onConnect = onActiveChanged,
                         onWallet = controller::openWallet,
                         onOrders = controller::openOrders,
                         onRenew = controller::renewWithWallet,
@@ -866,7 +867,6 @@ private fun DashboardBlock(
     onLogout: () -> Unit,
     onOrder: () -> Unit,
     onUsage: () -> Unit,
-    onConnect: () -> Unit,
     onWallet: () -> Unit,
     onOrders: () -> Unit,
     onRenew: () -> Unit,
@@ -948,7 +948,6 @@ private fun DashboardBlock(
         )
     }
 
-    LimeButton(text = "⚡  اتصال به اینترنت", enabled = true, onClick = onConnect)
     PurpleButton(text = "بستهٔ مصرفی (فقط حجم)  ＋", enabled = !ui.busy, onClick = onUsage)
 
     val endedOrExhausted = account.ended || account.usedGb >= account.volumeGb ||
@@ -2074,48 +2073,25 @@ private fun TopUpBlock(
     ui: AccountUi,
     onPick: () -> Unit,
     onClearPick: () -> Unit,
-    onSubmit: (String, String, Boolean) -> Unit,
+    onSubmit: (String, Boolean) -> Unit,
     onBack: () -> Unit,
 ) {
     var amount by rememberSaveable { mutableStateOf("") }
-    var refCode by rememberSaveable { mutableStateOf("") }
+    val platform = LocalPlatform.current
 
     ScreenHeader(title = "شارژ کیف پول", onBack = onBack)
 
     DarkCard {
         Text(
-            text = "مبلغ شارژ (تومان)",
+            text = "مبلغ شارژ به تومان",
             style = TextStyle(color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
         )
-        Text(
-            text = "مبلغ‌های آماده",
-            style = TextStyle(color = TextMuted, fontSize = 11.sp),
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            listOf(100_000L, 200_000L, 500_000L, 1_000_000L).forEach { preset ->
-                AmountChip(
-                    label = fa(grouped(preset)),
-                    selected = amount == preset.toString(),
-                    modifier = Modifier.weight(1f),
-                    onClick = { amount = preset.toString() },
-                )
-            }
-        }
-        Text(
-            text = "یا مبلغ دلخواه را بنویسید",
-            style = TextStyle(color = TextMuted, fontSize = 11.sp),
-        )
-        DarkField(
-            value = if (amount.isBlank()) "" else fa(grouped(amount.toLong())),
+        AmountInput(
+            value = if (amount.isBlank()) "" else fa(grouped(amount.toLongOrNull() ?: 0L)),
             onChange = { input -> amount = digitsOf(input).take(8) },
-            placeholder = "مبلغ دلخواه به تومان",
-            keyboardType = KeyboardType.Number,
         )
         Text(
-            text = "دست‌کم ۱٬۰۰۰ و حداکثر ۱۰٬۰۰۰٬۰۰۰ تومان در هر درخواست. رقم‌ها با جداکننده نمایش داده می‌شوند.",
+            text = "دست‌کم ۱٬۰۰۰ و حداکثر ۱۰٬۰۰۰٬۰۰۰ تومان در هر درخواست.",
             style = TextStyle(color = TextMuted, fontSize = 11.sp),
         )
     }
@@ -2125,9 +2101,41 @@ private fun TopUpBlock(
             text = "کارت مقصد",
             style = TextStyle(color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
         )
-        ui.cardNumber?.takeIf { it.isNotBlank() }?.let { InfoRow("شمارهٔ کارت", fa(it)) }
+        ui.cardNumber?.takeIf { it.isNotBlank() }?.let { card ->
+            Text(
+                text = "شمارهٔ کارت",
+                style = TextStyle(color = TextMuted, fontSize = 11.sp),
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = fa(card),
+                    style = TextStyle(color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.Bold),
+                    modifier = Modifier.weight(1f),
+                )
+                Box(
+                    modifier = Modifier
+                        .background(Color(0xFF232B18), RoundedCornerShape(12.dp))
+                        .border(1.dp, Lime, RoundedCornerShape(12.dp))
+                        .clickable {
+                            platform.copyToClipboard(card.filter { it in '0'..'9' })
+                            platform.toast("شمارهٔ کارت کپی شد")
+                        }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "کپی",
+                        style = TextStyle(color = Lime, fontSize = 13.sp, fontWeight = FontWeight.Bold),
+                    )
+                }
+            }
+        }
         Text(
-            text = "مبلغ را کارت به کارت کنید، بعد تصویر رسید و شمارهٔ پیگیری را همین‌جا ثبت کنید.",
+            text = "مبلغ را کارت به کارت کنید و تصویر رسید را همین‌جا ثبت کنید.",
             style = TextStyle(color = TextMuted, fontSize = 11.sp),
         )
     }
@@ -2145,26 +2153,67 @@ private fun TopUpBlock(
         )
     }
 
-    DarkField(
-        value = refCode,
-        onChange = { refCode = it },
-        placeholder = "شمارهٔ پیگیری انتقال",
-        keyboardType = KeyboardType.Text,
-    )
-
     if (ui.uploading) {
         UploadProgressCard()
     }
 
     LimeButton(
         text = if (ui.uploading) "در حال آپلود تصویر…" else "ثبت درخواست شارژ  ➤",
-        enabled = !ui.busy && amount.isNotBlank() && ui.topUpReceiptName != null && refCode.isNotBlank(),
-        onClick = { onSubmit(amount, refCode, true) },
+        enabled = !ui.busy && amount.isNotBlank() && ui.topUpReceiptName != null,
+        onClick = { onSubmit(amount, true) },
     )
     Text(
         text = "تا پایان آپلود، دکمهٔ ثبت غیرفعال است. موجودی شما فقط بعد از تأیید کارشناسان افزایش می‌یابد.",
         style = TextStyle(color = TextMuted, fontSize = 11.sp),
     )
+}
+
+@Composable
+private fun AmountInput(value: String, onChange: (String) -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(FieldBg, RoundedCornerShape(16.dp))
+            .border(1.dp, Color(0xFF33264F), RoundedCornerShape(16.dp))
+            .padding(horizontal = 16.dp, vertical = 18.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            BasicTextField(
+                value = value,
+                onValueChange = onChange,
+                singleLine = true,
+                textStyle = TextStyle(
+                    color = TextMain,
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                ),
+                cursorBrush = SolidColor(Lime),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.width(IntrinsicSize.Min),
+                decorationBox = { inner ->
+                    Box(contentAlignment = Alignment.Center) {
+                        if (value.isEmpty()) {
+                            Text(
+                                text = "مبلغ دلخواه",
+                                style = TextStyle(color = TextMuted, fontSize = 20.sp),
+                            )
+                        } else {
+                            inner()
+                        }
+                    }
+                },
+            )
+            Text(
+                text = "تومان",
+                style = TextStyle(color = Lime, fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
+            )
+        }
+    }
 }
 
 @Composable
@@ -2280,28 +2329,6 @@ private fun ReceiptErrorBlock(ui: AccountUi, onPickAgain: () -> Unit, onBack: ()
             style = TextStyle(color = TextMuted, fontSize = 12.sp),
             modifier = Modifier.fillMaxWidth().clickable { onBack() }.padding(vertical = 6.dp),
             textAlign = TextAlign.Center,
-        )
-    }
-}
-
-@Composable
-private fun AmountChip(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Box(
-        modifier = modifier
-            .background(if (selected) Color(0xFF232B18) else FieldBg, RoundedCornerShape(12.dp))
-            .border(1.dp, if (selected) Lime else Color(0xFF33264F), RoundedCornerShape(12.dp))
-            .clickable { onClick() }
-            .padding(vertical = 10.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            maxLines = 1,
-            style = TextStyle(
-                color = if (selected) Lime else TextMuted,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.SemiBold,
-            ),
         )
     }
 }

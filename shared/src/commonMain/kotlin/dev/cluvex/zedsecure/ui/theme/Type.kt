@@ -228,7 +228,7 @@ private fun noirTypography(language: String, font: dev.cluvex.zedsecure.domain.m
 
 @Composable
 fun fontFamilyOf(font: UiFont): FontFamily? = when (font) {
-    UiFont.Auto -> null
+    UiFont.Auto -> FontFamily.Default
     UiFont.GoogleSans -> googleSansFamily()
     UiFont.Inter -> interFamily()
     UiFont.Vazirmatn -> vazirmatnFamily()
@@ -244,10 +244,10 @@ fun typographyFor(
     font: UiFont = UiFont.Auto,
     noirFont: dev.cluvex.zedsecure.domain.model.NoirFont = dev.cluvex.zedsecure.domain.model.NoirFont.Archivo,
 ): Typography {
-    if (design == AppDesign.Noir) return noirTypography(language, noirFont)
     fontFamilyOf(font)?.let { family ->
         return if (language == "fa") persianTypography(family) else latinTypography(family, family)
     }
+    if (design == AppDesign.Noir) return noirTypography(language, noirFont)
     return when {
         design == AppDesign.Glass && language == "fa" -> persianTypography(vazirmatnFamily())
         design == AppDesign.Glass -> latinTypography()
