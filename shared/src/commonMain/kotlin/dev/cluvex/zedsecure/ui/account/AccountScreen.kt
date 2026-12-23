@@ -51,9 +51,11 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -2178,41 +2180,32 @@ private fun AmountInput(value: String, onChange: (String) -> Unit) {
             .padding(horizontal = 16.dp, vertical = 18.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            BasicTextField(
-                value = value,
-                onValueChange = onChange,
-                singleLine = true,
-                textStyle = TextStyle(
-                    color = TextMain,
-                    fontSize = 28.sp,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center,
-                ),
-                cursorBrush = SolidColor(Lime),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.width(IntrinsicSize.Min),
-                decorationBox = { inner ->
-                    Box(contentAlignment = Alignment.Center) {
-                        if (value.isEmpty()) {
-                            Text(
-                                text = "مبلغ دلخواه",
-                                style = TextStyle(color = TextMuted, fontSize = 20.sp),
-                            )
-                        } else {
-                            inner()
-                        }
+        BasicTextField(
+            value = TextFieldValue(value, TextRange(value.length)),
+            onValueChange = { input -> onChange(input.text) },
+            singleLine = true,
+            textStyle = TextStyle(
+                color = TextMain,
+                fontSize = 28.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+            ),
+            cursorBrush = SolidColor(Lime),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = Modifier.width(IntrinsicSize.Min),
+            decorationBox = { inner ->
+                Box(contentAlignment = Alignment.Center) {
+                    if (value.isEmpty()) {
+                        Text(
+                            text = "مبلغ دلخواه",
+                            style = TextStyle(color = TextMuted, fontSize = 20.sp),
+                        )
+                    } else {
+                        inner()
                     }
-                },
-            )
-            Text(
-                text = "تومان",
-                style = TextStyle(color = Lime, fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
-            )
-        }
+                }
+            },
+        )
     }
 }
 
