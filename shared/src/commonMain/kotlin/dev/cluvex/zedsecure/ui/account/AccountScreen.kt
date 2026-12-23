@@ -1261,7 +1261,8 @@ private fun UsagePlanCard(
             }
         }
         Column(
-            horizontalAlignment = Alignment.End,
+            modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
+            horizontalAlignment = Alignment.Start,
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Text(
