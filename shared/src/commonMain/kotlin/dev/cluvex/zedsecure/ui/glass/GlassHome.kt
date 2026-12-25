@@ -89,6 +89,7 @@ import dev.cluvex.zedsecure.shared.resources.state_error
 import dev.cluvex.zedsecure.shared.resources.state_idle
 import dev.cluvex.zedsecure.shared.resources.state_reconnecting
 import dev.cluvex.zedsecure.shared.resources.title_speedtest
+import dev.cluvex.zedsecure.shared.resources.update_available_title
 import dev.cluvex.zedsecure.ui.bento.BentoActiveServer
 import dev.cluvex.zedsecure.ui.bento.BentoFlag
 import dev.cluvex.zedsecure.ui.connection.ConnectionUiState

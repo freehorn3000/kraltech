@@ -99,6 +99,7 @@ import dev.cluvex.zedsecure.shared.resources.map_title
 import dev.cluvex.zedsecure.shared.resources.pixel_other_server
 import dev.cluvex.zedsecure.shared.resources.state_error
 import dev.cluvex.zedsecure.shared.resources.title_speedtest
+import dev.cluvex.zedsecure.shared.resources.update_available_title
 import dev.cluvex.zedsecure.ui.components.NoteText
 import dev.cluvex.zedsecure.ui.connection.ConnectionUiState
 import dev.cluvex.zedsecure.ui.format.formatBytes
