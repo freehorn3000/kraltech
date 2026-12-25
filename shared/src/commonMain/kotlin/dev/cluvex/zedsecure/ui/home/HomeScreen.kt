@@ -65,7 +65,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material3.WavyProgressIndicatorDefaults
 import androidx.compose.runtime.mutableFloatStateOf
@@ -880,7 +879,7 @@ private fun BrandHeader(
             Box(Modifier.weight(1f, fill = false)) { StatusChip(state) }
             Spacer(Modifier.width(4.dp))
 
-            val updateAvailable = dev.cluvex.zedsecure.ui.update.UpdateBadgeState.available.collectAsState().value
+            val updateAvailable = dev.cluvex.zedsecure.ui.update.UpdateBadgeState.available
             if (updateAvailable != null) {
                 androidx.compose.material3.IconButton(
                     onClick = { dev.cluvex.zedsecure.ui.update.UpdateBadgeState.requestOpen() },

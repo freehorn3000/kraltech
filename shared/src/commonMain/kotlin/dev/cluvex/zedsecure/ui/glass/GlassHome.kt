@@ -31,7 +31,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -180,7 +179,7 @@ fun GlassHome(
                 Modifier.fillMaxWidth().height(44.dp).padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val updateAvailable = dev.cluvex.zedsecure.ui.update.UpdateBadgeState.available.collectAsState().value
+                val updateAvailable = dev.cluvex.zedsecure.ui.update.UpdateBadgeState.available
                 GlassCircleButton(GlassIcons.Doc, stringResource(Res.string.nav_logs), onShowLogs)
                 if (updateAvailable != null) {
                     Spacer(Modifier.width(8.dp))

@@ -48,7 +48,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -566,7 +565,7 @@ private fun Header(
     modifier: Modifier,
 ) {
     val c = Noir.colors
-    val updateAvailable = dev.cluvex.zedsecure.ui.update.UpdateBadgeState.available.collectAsState().value
+    val updateAvailable = dev.cluvex.zedsecure.ui.update.UpdateBadgeState.available
     Row(modifier.fillMaxWidth().height(HeaderHeight), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) {
             Row(

@@ -7,9 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collect
 
 /**
@@ -18,14 +16,14 @@ import kotlinx.coroutines.flow.collect
  * the update dialog, which [UpdateBadgeHost] shows.
  */
 object UpdateBadgeState {
-    private val _available = MutableStateFlow<UpdateInfo?>(null)
-    val available: StateFlow<UpdateInfo?> = _available
+    var available: UpdateInfo? by mutableStateOf(null)
+        private set
 
     private val _openRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val openRequests: SharedFlow<Unit> = _openRequests
 
     fun publish(info: UpdateInfo?) {
-        _available.value = info
+        available = info
     }
 
     fun requestOpen() {
@@ -38,7 +36,7 @@ fun UpdateBadgeHost() {
     var shown by remember { mutableStateOf<UpdateInfo?>(null) }
     LaunchedEffect(Unit) {
         UpdateBadgeState.openRequests.collect {
-            UpdateBadgeState.available.value?.let { shown = it }
+            UpdateBadgeState.available?.let { shown = it }
         }
     }
     shown?.let { info ->

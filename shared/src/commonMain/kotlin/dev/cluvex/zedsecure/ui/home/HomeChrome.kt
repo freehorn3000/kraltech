@@ -29,7 +29,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -124,7 +123,7 @@ internal fun PortalTopBar(
                 }
                 .padding(horizontal = 8.dp, vertical = 6.dp),
         )
-        val updateAvailable = dev.cluvex.zedsecure.ui.update.UpdateBadgeState.available.collectAsState().value
+        val updateAvailable = dev.cluvex.zedsecure.ui.update.UpdateBadgeState.available
         if (updateAvailable != null) {
             IconButton(onClick = { dev.cluvex.zedsecure.ui.update.UpdateBadgeState.requestOpen() }) {
                 Icon(
