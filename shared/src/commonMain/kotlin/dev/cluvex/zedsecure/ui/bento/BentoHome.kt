@@ -36,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -167,6 +168,7 @@ internal fun BentoHome(
     val live = ui.state == ConnectionState.Connected
     val haptics = LocalHapticFeedback.current
     val scroll = rememberScrollState()
+    val updateAvailable by dev.cluvex.zedsecure.ui.update.UpdateBadgeState.available.collectAsState()
 
     var downHistory by remember(ui.sessionId) { mutableStateOf(emptyList<Float>()) }
     var upHistory by remember(ui.sessionId) { mutableStateOf(emptyList<Float>()) }
@@ -204,6 +206,13 @@ internal fun BentoHome(
                         }
                     },
                 ) {
+                    if (updateAvailable != null) {
+                        BentoIconButton(
+                            icon = Res.drawable.ic_download,
+                            label = stringResource(Res.string.update_available_title),
+                            onClick = { dev.cluvex.zedsecure.ui.update.UpdateBadgeState.requestOpen() },
+                        )
+                    }
                     BentoIconButton(Res.drawable.ic_description, stringResource(Res.string.logs_title), onShowLogs)
                 }
 

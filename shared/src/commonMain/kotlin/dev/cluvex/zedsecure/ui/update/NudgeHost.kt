@@ -63,18 +63,19 @@ fun NudgeHost(
         status.state == ConnectionState.Reconnecting ||
         status.state == ConnectionState.Disconnecting
 
-    var pendingUpdate by remember { mutableStateOf<UpdateInfo?>(null) }
     var showRate by remember { mutableStateOf(false) }
     val currentSettings by rememberUpdatedState(settings)
 
-    // Keeps checking while the app is open: at launch and then every few minutes
-    // when the last check is older than the interval. A successful check stores
-    // the time; a failed one is retried on the next pass.
+    // Keeps checking while the app is open: once at launch and then every few
+    // minutes when the last check is older than the interval. A successful check
+    // stores the time; a failed one is retried on the next pass. The home screen
+    // shows the update icon only while a newer release exists.
     LaunchedEffect(Unit) {
+        var firstPass = true
         while (true) {
             val s = currentSettings
             val now = currentTimeMillis()
-            val due = s.lastUpdateCheckMs == 0L ||
+            val due = firstPass || s.lastUpdateCheckMs == 0L ||
                 now - s.lastUpdateCheckMs >= NudgePolicy.UPDATE_CHECK_INTERVAL_MS
             if (due) {
                 val socks = if (VpnManager.status.value.state == ConnectionState.Connected) {
@@ -89,12 +90,10 @@ fun NudgeHost(
                     s.language.tag ?: "en",
                 )
                 if (info != null) {
+                    firstPass = false
                     onUpdateSettings { it.copy(lastUpdateCheckMs = currentTimeMillis()) }
-                    if (UpdateChecker.compareVersions(info.versionName, AppInfo.versionName) > 0) {
-                        val snoozed = info.versionName == s.dismissedUpdateVersion &&
-                            currentTimeMillis() - s.dismissedUpdateAtMs < NudgePolicy.UPDATE_DISMISS_SNOOZE_MS
-                        if (!snoozed) pendingUpdate = info
-                    }
+                    val newer = UpdateChecker.compareVersions(info.versionName, AppInfo.versionName) > 0
+                    UpdateBadgeState.publish(if (newer) info else null)
                 }
             }
             delay(5L * 60 * 1000)
@@ -111,23 +110,9 @@ fun NudgeHost(
         onUpdateSettings { it.copy(ratePromptLastShownMs = now) }
     }
 
-    val update = pendingUpdate
-    if (update != null && !busy) {
-        UpdateDialog(
-            info = update,
-            onDismiss = {
-                pendingUpdate = null
-                onUpdateSettings {
-                    it.copy(
-                        dismissedUpdateVersion = update.versionName,
-                        dismissedUpdateAtMs = currentTimeMillis(),
-                    )
-                }
-            },
-        )
-    }
+    UpdateBadgeHost()
 
-    if (showRate && !busy && pendingUpdate == null) {
+    if (showRate && !busy) {
         RateDialog(
             onDismiss = { showRate = false },
             onNever = {

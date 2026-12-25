@@ -48,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -565,6 +566,7 @@ private fun Header(
     modifier: Modifier,
 ) {
     val c = Noir.colors
+    val updateAvailable by dev.cluvex.zedsecure.ui.update.UpdateBadgeState.available.collectAsState()
     Row(modifier.fillMaxWidth().height(HeaderHeight), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) {
             Row(
@@ -583,6 +585,16 @@ private fun Header(
                     maxLines = 1,
                 )
             }
+        }
+        if (updateAvailable != null) {
+            NoirIconButton(
+                GlassIcons.Download,
+                stringResource(Res.string.update_available_title),
+                { dev.cluvex.zedsecure.ui.update.UpdateBadgeState.requestOpen() },
+                size = 40.dp,
+                iconSize = 18.dp,
+            )
+            Spacer(Modifier.width(8.dp))
         }
         NoirIconButton(GlassIcons.Doc, stringResource(Res.string.nav_logs), onLogs, size = 40.dp, iconSize = 18.dp)
         Spacer(Modifier.width(8.dp))

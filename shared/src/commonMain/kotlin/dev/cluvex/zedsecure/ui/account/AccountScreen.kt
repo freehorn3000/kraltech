@@ -2181,32 +2181,33 @@ private fun AmountInput(value: String, onChange: (String) -> Unit) {
             .padding(horizontal = 16.dp, vertical = 18.dp),
         contentAlignment = Alignment.Center,
     ) {
-        BasicTextField(
-            value = TextFieldValue(value, TextRange(value.length)),
-            onValueChange = { input -> onChange(input.text) },
-            singleLine = true,
-            textStyle = TextStyle(
-                color = TextMain,
-                fontSize = 28.sp,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-            ),
-            cursorBrush = SolidColor(Lime),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            modifier = Modifier.width(IntrinsicSize.Min),
-            decorationBox = { inner ->
-                Box(contentAlignment = Alignment.Center) {
-                    if (value.isEmpty()) {
-                        Text(
-                            text = "مبلغ دلخواه",
-                            style = TextStyle(color = TextMuted, fontSize = 20.sp),
-                        )
-                    } else {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            BasicTextField(
+                value = TextFieldValue(value, TextRange(value.length)),
+                onValueChange = { input -> onChange(input.text) },
+                singleLine = true,
+                textStyle = TextStyle(
+                    color = TextMain,
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                ),
+                cursorBrush = SolidColor(Lime),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth(),
+                decorationBox = { inner ->
+                    Box(contentAlignment = Alignment.Center) {
                         inner()
+                        if (value.isEmpty()) {
+                            Text(
+                                text = "مبلغ دلخواه",
+                                style = TextStyle(color = TextMuted, fontSize = 20.sp),
+                            )
+                        }
                     }
-                }
-            },
-        )
+                },
+            )
+        }
     }
 }
 
