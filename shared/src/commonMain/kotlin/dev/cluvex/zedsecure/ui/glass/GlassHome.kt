@@ -180,7 +180,7 @@ fun GlassHome(
                 Modifier.fillMaxWidth().height(44.dp).padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val updateAvailable by dev.cluvex.zedsecure.ui.update.UpdateBadgeState.available.collectAsState()
+                val updateAvailable = dev.cluvex.zedsecure.ui.update.UpdateBadgeState.available.collectAsState().value
                 GlassCircleButton(GlassIcons.Doc, stringResource(Res.string.nav_logs), onShowLogs)
                 if (updateAvailable != null) {
                     Spacer(Modifier.width(8.dp))

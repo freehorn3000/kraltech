@@ -168,7 +168,7 @@ internal fun BentoHome(
     val live = ui.state == ConnectionState.Connected
     val haptics = LocalHapticFeedback.current
     val scroll = rememberScrollState()
-    val updateAvailable by dev.cluvex.zedsecure.ui.update.UpdateBadgeState.available.collectAsState()
+    val updateAvailable = dev.cluvex.zedsecure.ui.update.UpdateBadgeState.available.collectAsState().value
 
     var downHistory by remember(ui.sessionId) { mutableStateOf(emptyList<Float>()) }
     var upHistory by remember(ui.sessionId) { mutableStateOf(emptyList<Float>()) }

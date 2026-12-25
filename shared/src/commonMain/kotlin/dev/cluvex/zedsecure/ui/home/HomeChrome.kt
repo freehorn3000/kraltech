@@ -124,7 +124,7 @@ internal fun PortalTopBar(
                 }
                 .padding(horizontal = 8.dp, vertical = 6.dp),
         )
-        val updateAvailable by dev.cluvex.zedsecure.ui.update.UpdateBadgeState.available.collectAsState()
+        val updateAvailable = dev.cluvex.zedsecure.ui.update.UpdateBadgeState.available.collectAsState().value
         if (updateAvailable != null) {
             IconButton(onClick = { dev.cluvex.zedsecure.ui.update.UpdateBadgeState.requestOpen() }) {
                 Icon(

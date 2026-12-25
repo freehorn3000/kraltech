@@ -880,7 +880,7 @@ private fun BrandHeader(
             Box(Modifier.weight(1f, fill = false)) { StatusChip(state) }
             Spacer(Modifier.width(4.dp))
 
-            val updateAvailable by dev.cluvex.zedsecure.ui.update.UpdateBadgeState.available.collectAsState()
+            val updateAvailable = dev.cluvex.zedsecure.ui.update.UpdateBadgeState.available.collectAsState().value
             if (updateAvailable != null) {
                 androidx.compose.material3.IconButton(
                     onClick = { dev.cluvex.zedsecure.ui.update.UpdateBadgeState.requestOpen() },
