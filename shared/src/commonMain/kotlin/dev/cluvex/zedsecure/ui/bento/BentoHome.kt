@@ -93,6 +93,7 @@ import dev.cluvex.zedsecure.shared.resources.ic_download
 import dev.cluvex.zedsecure.shared.resources.ic_fill_map
 import dev.cluvex.zedsecure.shared.resources.ic_fill_speed
 import dev.cluvex.zedsecure.shared.resources.ic_lock
+import dev.cluvex.zedsecure.shared.resources.ic_notifications
 import dev.cluvex.zedsecure.shared.resources.ic_upload
 import dev.cluvex.zedsecure.shared.resources.logs_title
 import dev.cluvex.zedsecure.shared.resources.notices_title
