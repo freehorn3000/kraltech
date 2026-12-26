@@ -529,20 +529,84 @@ class AndroidPlatform(
         return try {
             val apk = withContext(Dispatchers.IO) { downloadUpdateApk(url, info.versionName, progress) }
             progress(1f)
-            val uri = androidx.core.content.FileProvider.getUriForFile(
-                context,
-                "${context.packageName}.fileprovider",
-                apk,
-            )
-            val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, "application/vnd.android.package-archive")
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            context.startActivity(intent)
+            launchUpdateInstaller(apk)
             Result.success(Unit)
         } catch (e: Exception) {
             Result.failure(e)
         }
+    }
+
+    /** Downloads the APK only. The user can install it now or later from the update dialog. */
+    override suspend fun downloadUpdate(info: UpdateInfo, progress: (Float) -> Unit): Result<Unit> {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O &&
+            !context.packageManager.canRequestPackageInstalls()
+        ) {
+            openInstallPermissionSettings()
+            return Result.failure(InstallPermissionRequired())
+        }
+        val url = info.downloadUrl
+        if (url.isNullOrBlank()) return Result.failure(IllegalStateException("no download link"))
+        return try {
+            withContext(Dispatchers.IO) { downloadUpdateApk(url, info.versionName, progress) }
+            progress(1f)
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    override fun isUpdateDownloaded(info: UpdateInfo): Boolean {
+        val apk = cachedUpdateApk(info.versionName)
+        return apk.isFile && apk.length() >= 1_000_000L
+    }
+
+    override suspend fun installDownloadedUpdate(info: UpdateInfo): Result<Unit> {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O &&
+            !context.packageManager.canRequestPackageInstalls()
+        ) {
+            openInstallPermissionSettings()
+            return Result.failure(InstallPermissionRequired())
+        }
+        val apk = cachedUpdateApk(info.versionName)
+        if (!apk.isFile || apk.length() < 1_000_000L) {
+            return Result.failure(IllegalStateException("update not downloaded"))
+        }
+        return try {
+            launchUpdateInstaller(apk)
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    private fun openInstallPermissionSettings() {
+        runCatching {
+            context.startActivity(
+                Intent(
+                    AndroidSettings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:${context.packageName}"),
+                ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) },
+            )
+        }
+    }
+
+    private fun launchUpdateInstaller(apk: java.io.File) {
+        val uri = androidx.core.content.FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            apk,
+        )
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(intent)
+    }
+
+    private fun cachedUpdateApk(version: String): java.io.File {
+        val dir = java.io.File(context.cacheDir, "shared/updates").apply { mkdirs() }
+        val safe = version.replace(Regex("[^0-9A-Za-z._-]"), "_")
+        return java.io.File(dir, "ZedSecure-$safe.apk")
     }
 
     private fun downloadUpdateApk(url: String, version: String, progress: (Float) -> Unit): java.io.File {

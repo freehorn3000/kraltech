@@ -185,6 +185,7 @@ data class PanelNotice(
     val image: String,
     val read: Boolean,
     val createdAt: String,
+    val expiresAt: String = "",
 )
 
 /**
@@ -204,6 +205,27 @@ fun absolutePanelUrl(baseUrl: String, link: String): String? {
         raw.startsWith("/") && !raw.startsWith("//") -> base + "/" + raw.trimStart('/')
         else -> null
     }
+}
+
+/**
+ * Same as [absolutePanelUrl], but also accepts plain relative paths such as
+ * `uploads/notice.jpg` that the panel sometimes returns for notice images.
+ */
+fun absolutePanelImageUrl(baseUrl: String, image: String): String? {
+    val raw = image.trim().trim('"', '\'')
+    if (raw.isEmpty()) return null
+    absolutePanelUrl(baseUrl, raw)?.let { return it }
+    if (raw.contains("://") || raw.startsWith("//") || raw.startsWith("#")) return null
+    val base = baseUrl.trim().trimEnd('/')
+    if (base.isEmpty() || raw.any(Char::isWhitespace)) return null
+    return base + "/" + raw.trimStart('/')
+}
+
+private fun imageOf(item: JsonObject): String {
+    (item["image"] as? JsonObject)?.let { nested ->
+        nested.str("url", "path", "src", "link")?.let { return it }
+    }
+    return item.str("image", "image_url", "imageUrl", "image_path", "imagePath", "photo").orEmpty()
 }
 
 class PanelClient(
@@ -722,9 +744,10 @@ class PanelClient(
                 title = item.str("title").orEmpty(),
                 body = item.str("body").orEmpty(),
                 link = item.str("link").orEmpty(),
-                image = item.str("image").orEmpty(),
+                image = imageOf(item),
                 read = item.str("read_at") != null,
                 createdAt = item.str("created_at").orEmpty(),
+                expiresAt = item.str("expires_at", "expiresAt", "valid_until", "validUntil", "ends_at", "endsAt", "expire_at", "expireAt", "expires").orEmpty(),
             )
         }
     }

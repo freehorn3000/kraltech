@@ -50,6 +50,7 @@ import org.jetbrains.compose.resources.painterResource
 import dev.cluvex.zedsecure.data.account.PanelClient
 import dev.cluvex.zedsecure.data.account.PanelSession
 import dev.cluvex.zedsecure.data.account.absolutePanelUrl
+import dev.cluvex.zedsecure.data.account.absolutePanelImageUrl
 import dev.cluvex.zedsecure.data.config.ConfigRepository
 import dev.cluvex.zedsecure.domain.model.ConnectionState
 import dev.cluvex.zedsecure.ui.platform.LocalPlatform
@@ -87,6 +88,20 @@ object AccountNoticesOpen {
     }
 }
 
+/** Unread announcement count shown on the bell of the home screen. */
+object NoticesBadgeState {
+    var unread: Int by mutableStateOf(0)
+        private set
+
+    fun set(count: Int) {
+        unread = count.coerceAtLeast(0)
+    }
+
+    fun clear() {
+        unread = 0
+    }
+}
+
 /**
  * A tap on the wallet top-up promotion notification asks the app to open the wallet.
  * The account tab consumes the request once the dashboard is shown.
@@ -117,6 +132,7 @@ object AccountAlertReader {
         val alerts = mutableListOf<AccountAlert>()
 
         val notices = runCatching { client.notifications() }.getOrNull().orEmpty()
+        NoticesBadgeState.set(notices.count { !it.read })
         notices
             .filter { !it.read && it.id.isNotBlank() && it.id !in session.seenNoticeIds }
             .take(5)
@@ -216,11 +232,13 @@ fun AccountAlertsHost(
                             alert.id,
                             alert.title,
                             alert.body,
-                            absolutePanelUrl(baseUrl, alert.image).orEmpty(),
+                            absolutePanelImageUrl(baseUrl, alert.image).orEmpty(),
                         )
                     }
                     queue = queue + alerts
                 }
+            } else {
+                NoticesBadgeState.clear()
             }
             delay(60_000)
         }
@@ -230,7 +248,7 @@ fun AccountAlertsHost(
     if (current != null && !busy) {
         AccountAlertDialog(
             alert = current,
-            imageUrl = absolutePanelUrl(baseUrl, current.image),
+            imageUrl = absolutePanelImageUrl(baseUrl, current.image),
             onDismiss = { queue = queue.drop(1) },
             onOpenNotices = {
                 queue = emptyList()
@@ -238,7 +256,11 @@ fun AccountAlertsHost(
             },
             onOpenLink = { link ->
                 val target = absolutePanelUrl(baseUrl, link)
-                if (target != null) {
+                if (link.contains("wallet", ignoreCase = true)) {
+                    queue = queue.drop(1)
+                    AccountWalletOpen.request()
+                    onOpenNotices()
+                } else if (target != null) {
                     queue = queue.drop(1)
                     platform.openUri(target)
                 } else {
@@ -368,7 +390,11 @@ private fun AccountAlertDialog(
                     }
                     TextButton(onClick = openAction) {
                         Text(
-                            text = if (alert.link.isNotBlank()) "مشاهده" else "مشاهده در اعلان‌ها",
+                            text = when {
+                                alert.link.contains("wallet", ignoreCase = true) -> "شارژ کیف پول"
+                                alert.link.isNotBlank() -> "مشاهده"
+                                else -> "مشاهده در اعلان‌ها"
+                            },
                             color = Color(0xFF5B8CFF),
                             fontWeight = FontWeight.Bold,
                         )

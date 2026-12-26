@@ -82,6 +82,7 @@ import dev.cluvex.zedsecure.shared.resources.home_upload
 import dev.cluvex.zedsecure.shared.resources.info_location
 import dev.cluvex.zedsecure.shared.resources.map_title
 import dev.cluvex.zedsecure.shared.resources.nav_logs
+import dev.cluvex.zedsecure.shared.resources.notices_title
 import dev.cluvex.zedsecure.shared.resources.state_connected
 import dev.cluvex.zedsecure.shared.resources.state_connecting
 import dev.cluvex.zedsecure.shared.resources.state_disconnecting
@@ -182,6 +183,18 @@ fun GlassHome(
             ) {
                 val updateAvailable = dev.cluvex.zedsecure.ui.update.UpdateBadgeState.available
                 GlassCircleButton(GlassIcons.Doc, stringResource(Res.string.nav_logs), onShowLogs)
+                Spacer(Modifier.width(8.dp))
+                Box {
+                    GlassCircleButton(
+                        icon = GlassIcons.Bell,
+                        label = stringResource(Res.string.notices_title),
+                        onClick = { dev.cluvex.zedsecure.ui.account.AccountNoticesOpen.request() },
+                    )
+                    dev.cluvex.zedsecure.ui.account.NoticeBellBadge(
+                        dev.cluvex.zedsecure.ui.account.NoticesBadgeState.unread,
+                        Modifier.align(Alignment.TopEnd),
+                    )
+                }
                 if (updateAvailable != null) {
                     Spacer(Modifier.width(8.dp))
                     GlassCircleButton(

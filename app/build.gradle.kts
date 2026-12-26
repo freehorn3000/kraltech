@@ -142,6 +142,7 @@ dependencies {
     implementation(libs.androidx.graphics.shapes)
     implementation(libs.coil.compose)
     implementation(libs.coil.svg)
+    implementation(libs.coil.network.okhttp)
 
     implementation(libs.zxing.core)
     implementation(libs.androidx.camera.core)

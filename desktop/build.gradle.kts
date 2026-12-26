@@ -65,6 +65,7 @@ dependencies {
     implementation(libs.lifecycle.runtime.compose.mp)
     implementation(libs.coil.compose)
     implementation(libs.coil.svg)
+    implementation(libs.coil.network.okhttp)
     implementation(libs.compose.native.tray)
     implementation(libs.jna)
     implementation(libs.kotlinx.coroutines.swing)

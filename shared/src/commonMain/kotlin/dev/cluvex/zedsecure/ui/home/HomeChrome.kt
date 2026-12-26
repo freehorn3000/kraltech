@@ -123,6 +123,20 @@ internal fun PortalTopBar(
                 }
                 .padding(horizontal = 8.dp, vertical = 6.dp),
         )
+        val unreadNotices = dev.cluvex.zedsecure.ui.account.NoticesBadgeState.unread
+        Box {
+            IconButton(onClick = { dev.cluvex.zedsecure.ui.account.AccountNoticesOpen.request() }) {
+                Icon(
+                    painterResource(Res.drawable.ic_notifications),
+                    contentDescription = stringResource(Res.string.notices_title),
+                    tint = cs.onSurfaceVariant,
+                )
+            }
+            dev.cluvex.zedsecure.ui.account.NoticeBellBadge(
+                unreadNotices,
+                Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 4.dp),
+            )
+        }
         val updateAvailable = dev.cluvex.zedsecure.ui.update.UpdateBadgeState.available
         if (updateAvailable != null) {
             IconButton(onClick = { dev.cluvex.zedsecure.ui.update.UpdateBadgeState.requestOpen() }) {

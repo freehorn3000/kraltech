@@ -95,6 +95,7 @@ import dev.cluvex.zedsecure.shared.resources.ic_fill_speed
 import dev.cluvex.zedsecure.shared.resources.ic_lock
 import dev.cluvex.zedsecure.shared.resources.ic_upload
 import dev.cluvex.zedsecure.shared.resources.logs_title
+import dev.cluvex.zedsecure.shared.resources.notices_title
 import dev.cluvex.zedsecure.shared.resources.map_title
 import dev.cluvex.zedsecure.shared.resources.pixel_other_server
 import dev.cluvex.zedsecure.shared.resources.state_error
@@ -206,6 +207,18 @@ internal fun BentoHome(
                         }
                     },
                 ) {
+                    val unreadNotices = dev.cluvex.zedsecure.ui.account.NoticesBadgeState.unread
+                    Box {
+                        BentoIconButton(
+                            icon = Res.drawable.ic_notifications,
+                            label = stringResource(Res.string.notices_title),
+                            onClick = { dev.cluvex.zedsecure.ui.account.AccountNoticesOpen.request() },
+                        )
+                        dev.cluvex.zedsecure.ui.account.NoticeBellBadge(
+                            unreadNotices,
+                            Modifier.align(Alignment.TopEnd),
+                        )
+                    }
                     if (updateAvailable != null) {
                         BentoIconButton(
                             icon = Res.drawable.ic_download,

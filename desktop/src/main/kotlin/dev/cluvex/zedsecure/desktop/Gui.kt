@@ -33,6 +33,7 @@ import androidx.compose.ui.window.rememberWindowState
 import coil3.ImageLoader
 import kotlinx.coroutines.launch
 import coil3.compose.setSingletonImageLoaderFactory
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.svg.SvgDecoder
 import dev.cluvex.zedsecure.core.VpnManager
 import dev.cluvex.zedsecure.data.config.ConfigRepository
@@ -170,7 +171,12 @@ fun main(args: Array<String>) {
     if (Os.current == Os.LINUX) LinuxDesktop.claimWindowClass()
     application {
         setSingletonImageLoaderFactory { ctx ->
-            ImageLoader.Builder(ctx).components { add(SvgDecoder.Factory()) }.build()
+            ImageLoader.Builder(ctx)
+                .components {
+                    add(OkHttpNetworkFetcherFactory())
+                    add(SvgDecoder.Factory())
+                }
+                .build()
         }
 
         var nativeTrayHost by remember {

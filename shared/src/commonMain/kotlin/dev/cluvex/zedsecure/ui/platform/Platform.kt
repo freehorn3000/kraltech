@@ -143,6 +143,17 @@ interface Platform {
     suspend fun installUpdate(info: dev.cluvex.zedsecure.data.update.UpdateInfo, progress: (Float) -> Unit): Result<Unit> =
         Result.failure(UnsupportedOperationException("updates install from the store on this platform"))
 
+    /** Downloads the update file only, so it can be installed later. */
+    suspend fun downloadUpdate(info: dev.cluvex.zedsecure.data.update.UpdateInfo, progress: (Float) -> Unit): Result<Unit> =
+        installUpdate(info, progress)
+
+    /** True when the update file of [info] is already downloaded and ready to install. */
+    fun isUpdateDownloaded(info: dev.cluvex.zedsecure.data.update.UpdateInfo): Boolean = false
+
+    /** Installs an update file that was downloaded earlier by [downloadUpdate]. */
+    suspend fun installDownloadedUpdate(info: dev.cluvex.zedsecure.data.update.UpdateInfo): Result<Unit> =
+        installUpdate(info) { }
+
     fun openStorePage() {
         openUri(
             if (distribution == Distribution.PlayStore) dev.cluvex.zedsecure.data.update.PlayStore.WEB_URL

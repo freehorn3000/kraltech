@@ -69,6 +69,7 @@ import dev.cluvex.zedsecure.data.account.PanelClient
 import dev.cluvex.zedsecure.data.account.PanelOrderRow
 import dev.cluvex.zedsecure.data.account.PanelSession
 import dev.cluvex.zedsecure.data.account.absolutePanelUrl
+import dev.cluvex.zedsecure.data.account.absolutePanelImageUrl
 import dev.cluvex.zedsecure.data.config.ConfigRepository
 import dev.cluvex.zedsecure.platform.AppInfo
 import dev.cluvex.zedsecure.shared.resources.Res
@@ -353,6 +354,7 @@ fun AccountScreen(
                         ui = ui,
                         onRefresh = controller::openNotifications,
                         onBack = controller::openDashboard,
+                        onWallet = controller::openWallet,
                     )
                 }
 
@@ -2429,7 +2431,12 @@ private fun NoticesLink(unread: Int, onClick: () -> Unit) {
 }
 
 @Composable
-private fun NoticesBlock(ui: AccountUi, onRefresh: () -> Unit, onBack: () -> Unit) {
+private fun NoticesBlock(
+    ui: AccountUi,
+    onRefresh: () -> Unit,
+    onBack: () -> Unit,
+    onWallet: () -> Unit,
+) {
     val platform = LocalPlatform.current
     ScreenHeader(title = "اعلان‌ها", onBack = onBack)
 
@@ -2450,9 +2457,14 @@ private fun NoticesBlock(ui: AccountUi, onRefresh: () -> Unit, onBack: () -> Uni
 
     ui.notices.forEach { notice ->
         val target = absolutePanelUrl(AppInfo.accountUrl, notice.link)
-        val imageUrl = absolutePanelUrl(AppInfo.accountUrl, notice.image)
+        val imageUrl = absolutePanelImageUrl(AppInfo.accountUrl, notice.image)
+        val walletPromo = isWalletNotice(notice)
         DarkCard(
-            modifier = if (target != null) Modifier.clickable { platform.openUri(target) } else Modifier,
+            modifier = when {
+                walletPromo -> Modifier.clickable { onWallet() }
+                target != null -> Modifier.clickable { platform.openUri(target) }
+                else -> Modifier
+            },
         ) {
             if (imageUrl != null) {
                 val context = LocalPlatformContext.current
@@ -2473,7 +2485,14 @@ private fun NoticesBlock(ui: AccountUi, onRefresh: () -> Unit, onBack: () -> Uni
             notice.body.takeIf { it.isNotBlank() }?.let {
                 Text(text = it, style = TextStyle(color = TextMuted, fontSize = 12.sp))
             }
-            if (target != null) {
+            NoticeCountdownChip(
+                notice = notice,
+                textColor = Lime,
+                background = Color(0xFF17240F),
+            )
+            if (walletPromo) {
+                LimeButton(text = "شارژ کیف پول  ←", enabled = true, onClick = onWallet)
+            } else if (target != null) {
                 Text(
                     text = "مشاهده  ←",
                     style = TextStyle(color = Lime, fontSize = 12.sp, fontWeight = FontWeight.Bold),

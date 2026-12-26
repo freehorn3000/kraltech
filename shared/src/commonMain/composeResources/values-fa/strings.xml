@@ -908,6 +908,12 @@
 
     <string name="summary_pref_hev_tunnel_always_on">همیشه روشن. تونل hev میان TUN سیستم و هسته پل می‌زند، پس حالت VPN بدون آن کار نمی‌کند.</string>
     <string name="update_available_title">به‌روزرسانی موجود است</string>
+    <string name="update_action_install">نصب</string>
+    <string name="update_ready">دانلود تمام شد. برای نصب همین حالا «نصب» را بزنید، یا «بعداً» را بزنید تا بعداً نصب کنید.</string>
+    <string name="notices_title">اعلان‌ها</string>
+    <string name="notices_unread">اعلان‌های خوانده‌نشده: %1$d</string>
+    <string name="notice_time_left">تا %1$s دیگر اعتبار دارد</string>
+    <string name="notice_wallet_promo">شارژ کیف پول</string>
     <string name="update_whats_new">تازه‌ها</string>
     <string name="update_action_update">به‌روزرسانی</string>
     <string name="update_action_later">بعداً</string>

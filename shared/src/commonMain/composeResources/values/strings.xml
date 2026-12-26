@@ -915,6 +915,12 @@
 
     <string name="summary_pref_hev_tunnel_always_on">Always on. The hev tunnel connects the system TUN to the core, so VPN mode needs it.</string>
     <string name="update_available_title">Update available</string>
+    <string name="update_action_install">Install</string>
+    <string name="update_ready">The update is downloaded. Tap Install to install it now, or Later to install it another time.</string>
+    <string name="notices_title">Announcements</string>
+    <string name="notices_unread">Unread announcements: %1$d</string>
+    <string name="notice_time_left">Valid for %1$s</string>
+    <string name="notice_wallet_promo">Top up wallet</string>
     <string name="update_whats_new">What's new</string>
     <string name="update_action_update">Update</string>
     <string name="update_action_later">Later</string>

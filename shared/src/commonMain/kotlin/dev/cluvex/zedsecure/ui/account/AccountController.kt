@@ -97,6 +97,7 @@ class AccountController(
      */
     fun refresh(silent: Boolean = false, greet: Boolean = false) {
         if (!session.signedIn) {
+            NoticesBadgeState.clear()
             _state.value = AccountUi(stage = AccountStage.Login, phone = session.phone.orEmpty())
             return
         }
@@ -116,6 +117,7 @@ class AccountController(
                 val subscription = runCatching { client.subscription() }.getOrNull()
                 val order = runCatching { client.vpnOrder() }.getOrNull()
                 val notices = runCatching { client.notifications() }.getOrNull() ?: _state.value.notices
+                NoticesBadgeState.set(notices.count { !it.read })
                 val imported = subscription?.takeIf { it.has && it.link.isNotBlank() }?.let { sub ->
                     runCatching { importLink(sub.link) }.getOrNull()
                 }
@@ -147,6 +149,7 @@ class AccountController(
             } catch (e: PanelException) {
                 if (e.code == 401) {
                     session.clear()
+                    NoticesBadgeState.clear()
                     _state.value = AccountUi(stage = AccountStage.Login, error = "نشست منقضی شد؛ دوباره وارد شوید")
                 } else {
                     update { it.copy(busy = false, stage = AccountStage.Account, error = e.message) }
@@ -1002,6 +1005,7 @@ class AccountController(
                     client.markNotificationsRead()
                     _state.value = _state.value.copy(notices = items.map { it.copy(read = true) })
                 }
+                NoticesBadgeState.clear()
             } catch (e: Throwable) {
                 update { it.copy(busy = false, error = e.message ?: "اعلان‌ها خوانده نشد") }
             }

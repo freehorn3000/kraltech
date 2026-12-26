@@ -8,6 +8,7 @@ import java.io.File
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.svg.SvgDecoder
 import dev.cluvex.zedsecure.core.XrayController
 import dev.cluvex.zedsecure.core.platform.LocaleManager
@@ -68,6 +69,9 @@ class ZedSecureApp : Application(), SingletonImageLoader.Factory {
 
     override fun newImageLoader(context: PlatformContext): ImageLoader =
         ImageLoader.Builder(context)
-            .components { add(SvgDecoder.Factory()) }
+            .components {
+                add(OkHttpNetworkFetcherFactory())
+                add(SvgDecoder.Factory())
+            }
             .build()
 }

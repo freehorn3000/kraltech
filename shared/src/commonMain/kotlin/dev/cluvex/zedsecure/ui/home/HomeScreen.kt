@@ -879,6 +879,24 @@ private fun BrandHeader(
             Box(Modifier.weight(1f, fill = false)) { StatusChip(state) }
             Spacer(Modifier.width(4.dp))
 
+            val iconTint = if (state.isActive || state == ConnectionState.Disconnecting) Color.White
+            else MaterialTheme.colorScheme.onSurfaceVariant
+            val unreadNotices = dev.cluvex.zedsecure.ui.account.NoticesBadgeState.unread
+            Box {
+                androidx.compose.material3.IconButton(
+                    onClick = { dev.cluvex.zedsecure.ui.account.AccountNoticesOpen.request() },
+                ) {
+                    Icon(
+                        painterResource(Res.drawable.ic_notifications),
+                        contentDescription = stringResource(Res.string.notices_title),
+                        tint = iconTint,
+                    )
+                }
+                dev.cluvex.zedsecure.ui.account.NoticeBellBadge(
+                    unreadNotices,
+                    Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 4.dp),
+                )
+            }
             val updateAvailable = dev.cluvex.zedsecure.ui.update.UpdateBadgeState.available
             if (updateAvailable != null) {
                 androidx.compose.material3.IconButton(

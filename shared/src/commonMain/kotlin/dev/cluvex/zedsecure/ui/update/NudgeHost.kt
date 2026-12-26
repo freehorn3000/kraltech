@@ -128,6 +128,7 @@ fun UpdateDialog(info: UpdateInfo, onDismiss: () -> Unit) {
     val platform = LocalPlatform.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val installable = remember(info) { platform.canInstallUpdate(info) }
+    var ready by remember(info) { mutableStateOf(platform.isUpdateDownloaded(info)) }
     var progress by remember { mutableStateOf<Float?>(null) }
     var failed by remember { mutableStateOf(false) }
     var permissionNeeded by remember { mutableStateOf(false) }
@@ -172,6 +173,13 @@ fun UpdateDialog(info: UpdateInfo, onDismiss: () -> Unit) {
                         Text(info.releaseNotes, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
+                if (ready && progress == null) {
+                    Spacer(Modifier.padding(top = 12.dp))
+                    Text(
+                        stringResource(Res.string.update_ready),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
                 progress?.let { done ->
                     Spacer(Modifier.padding(top = 14.dp))
                     androidx.compose.material3.LinearProgressIndicator(progress = { done }, modifier = Modifier.fillMaxWidth())
@@ -207,23 +215,46 @@ fun UpdateDialog(info: UpdateInfo, onDismiss: () -> Unit) {
             Button(
                 enabled = progress == null,
                 onClick = {
-                    if (installable && !failed) {
-                        progress = 0f
-                        permissionNeeded = false
-                        scope.launch {
-                            platform.installUpdate(info) { done -> progress = done }.onFailure { error ->
-                                progress = null
-                                if (error is InstallPermissionRequired) permissionNeeded = true else failed = true
+                    when {
+                        ready -> {
+                            permissionNeeded = false
+                            failed = false
+                            scope.launch {
+                                platform.installDownloadedUpdate(info).onFailure { error ->
+                                    if (error is InstallPermissionRequired) permissionNeeded = true else failed = true
+                                }.onSuccess { onDismiss() }
                             }
                         }
-                    } else {
-                        val url = info.downloadUrl
-                        if (url != null) platform.openUri(url) else platform.openStorePage()
-                        onDismiss()
+                        installable && !failed -> {
+                            progress = 0f
+                            permissionNeeded = false
+                            scope.launch {
+                                platform.downloadUpdate(info) { done -> progress = done }.onFailure { error ->
+                                    progress = null
+                                    if (error is InstallPermissionRequired) permissionNeeded = true else failed = true
+                                }.onSuccess {
+                                    progress = null
+                                    ready = true
+                                }
+                            }
+                        }
+                        else -> {
+                            val url = info.downloadUrl
+                            if (url != null) platform.openUri(url) else platform.openStorePage()
+                            onDismiss()
+                        }
                     }
                 },
             ) {
-                Text(stringResource(if (failed) Res.string.update_open_page else Res.string.update_action_update))
+                Text(
+                    stringResource(
+                        when {
+                            failed -> Res.string.update_open_page
+                            ready -> Res.string.update_action_install
+                            else -> Res.string.update_action_update
+                        },
+                    ),
+                )
             }
         },
         dismissButton = {

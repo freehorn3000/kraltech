@@ -585,6 +585,20 @@ private fun Header(
                 )
             }
         }
+        Box {
+            NoirIconButton(
+                GlassIcons.Bell,
+                stringResource(Res.string.notices_title),
+                { dev.cluvex.zedsecure.ui.account.AccountNoticesOpen.request() },
+                size = 40.dp,
+                iconSize = 18.dp,
+            )
+            dev.cluvex.zedsecure.ui.account.NoticeBellBadge(
+                dev.cluvex.zedsecure.ui.account.NoticesBadgeState.unread,
+                Modifier.align(Alignment.TopEnd),
+            )
+        }
+        Spacer(Modifier.width(8.dp))
         if (updateAvailable != null) {
             NoirIconButton(
                 GlassIcons.Download,
