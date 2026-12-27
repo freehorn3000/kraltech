@@ -270,41 +270,13 @@ fun MainScaffold(
         dev.cluvex.zedsecure.domain.config.AutoSelectIds.of(sub.id) to stringResource(Res.string.auto_title_for, sub.name)
     }
 
-    val aeroAccountController = dev.cluvex.zedsecure.ui.account.rememberAccountController(
+    val aeroData = dev.cluvex.zedsecure.ui.aero.rememberAeroData(
+        aero = aero,
         repository = configRepository,
-        baseUrl = dev.cluvex.zedsecure.platform.AppInfo.accountUrl,
         platform = platform,
+        profiles = profiles,
+        activeId = activeId,
     )
-    val aeroAccountUi by aeroAccountController.state.collectAsStateWithLifecycle()
-    androidx.compose.runtime.LaunchedEffect(aero) {
-        if (aero) {
-            aeroAccountController.refresh(silent = true)
-            while (true) {
-                kotlinx.coroutines.delay(60_000)
-                aeroAccountController.refresh(silent = true)
-            }
-        }
-    }
-    val aeroServers = androidx.compose.runtime.remember(profiles, activeId, settings.detectServerLocation, aero) {
-        if (!aero) {
-            emptyList()
-        } else {
-            val usable = profiles.filter { !it.isLocked }
-            val active = usable.firstOrNull { it.id == activeId }
-            val others = usable.filter { it.id != activeId }
-                .sortedWith(compareBy({ it.lastPingMs ?: Int.MAX_VALUE }, { it.name.lowercase() }))
-            (listOfNotNull(active) + others).take(4).map { p ->
-                dev.cluvex.zedsecure.ui.aero.AeroServer(
-                    id = p.id,
-                    name = p.name,
-                    detail = p.transportLabel.removeSuffix(" · sing-box"),
-                    countryCode = dev.cluvex.zedsecure.domain.config.ProfileCountry.of(p),
-                    pingMs = p.lastPingMs,
-                    selected = p.id == activeId,
-                )
-            }
-        }
-    }
     val glassChrome = if (glass) dev.cluvex.zedsecure.ui.glass.rememberGlassChrome() else null
     val noirBackdrop = if (noir && settings.noir.blur && com.kyant.backdrop.isRenderEffectSupported()) {
         com.kyant.backdrop.backdrops.rememberLayerBackdrop()
@@ -430,8 +402,8 @@ fun MainScaffold(
                     onConnectCoachSeen = {
                         onUpdateSettings { it.copy(connectCoachPending = false, connectCoachSeen = true) }
                     },
-                    aeroServers = aeroServers,
-                    aeroAccount = aeroAccountUi.account,
+                    aeroServers = aeroData.servers,
+                    aeroAccount = aeroData.account,
                     aeroOnOpenNotices = {
                         dev.cluvex.zedsecure.ui.account.AccountNoticesOpen.request()
                         current = TopDestination.Account
