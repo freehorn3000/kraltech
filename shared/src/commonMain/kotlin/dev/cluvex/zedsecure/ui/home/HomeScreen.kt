@@ -129,6 +129,7 @@ import dev.cluvex.zedsecure.domain.model.ConnectionState
 import dev.cluvex.zedsecure.domain.model.AppDesign
 import dev.cluvex.zedsecure.ui.onboarding.TourTargets
 import dev.cluvex.zedsecure.ui.onboarding.tourTarget
+import dev.cluvex.zedsecure.ui.aero.AeroHome
 import dev.cluvex.zedsecure.ui.components.MorphingBlob
 import dev.cluvex.zedsecure.ui.components.NoteText
 import dev.cluvex.zedsecure.ui.components.OrganicSurface
@@ -191,6 +192,12 @@ fun HomeScreen(
     onPickServer: (String) -> Unit = {},
     onOpenSpeedTest: (() -> Unit)? = null,
     onOpenMap: (() -> Unit)? = null,
+    aeroServers: List<dev.cluvex.zedsecure.ui.aero.AeroServer> = emptyList(),
+    aeroAccount: dev.cluvex.zedsecure.data.account.PanelAccount? = null,
+    aeroOnOpenNotices: (() -> Unit)? = null,
+    aeroOnOpenSupport: (() -> Unit)? = null,
+    aeroOnOpenSettings: (() -> Unit)? = null,
+    aeroOnOpenAccount: (() -> Unit)? = null,
 
     showConnectCoach: Boolean = false,
     onConnectCoachSeen: () -> Unit = {},
@@ -331,6 +338,22 @@ fun HomeScreen(
                     },
                     originCode = originCode,
                     onRefreshPing = { homeVm.refreshPing() },
+                )
+            } else if (design == AppDesign.Aero) {
+                AeroHome(
+                    ui = ui,
+                    activeName = activeConfigName,
+                    servers = aeroServers,
+                    account = aeroAccount,
+                    reduceMotion = reduceMotion,
+                    contentPadding = contentPadding,
+                    onToggleConnection = onToggleConnection,
+                    onPickServer = onPickServer,
+                    onOpenServers = onBrowseConfigs,
+                    onOpenNotices = aeroOnOpenNotices ?: { dev.cluvex.zedsecure.ui.account.AccountNoticesOpen.request() },
+                    onOpenSupport = aeroOnOpenSupport ?: {},
+                    onOpenSettings = aeroOnOpenSettings ?: {},
+                    onOpenAccount = aeroOnOpenAccount ?: {},
                 )
             } else {
                 PixelHome(

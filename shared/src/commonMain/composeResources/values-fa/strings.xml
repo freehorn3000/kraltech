@@ -2185,4 +2185,17 @@
     <string name="aether_keys_api_hint">درخواست کلید جدید به کجا برود. خالی بگذارید تا آدرس خود کلودفلر استفاده شود.</string>
     <string name="aether_api_address_hint">یک IP یا نام دامنه، با پورت یا بدون آن</string>
     <string name="aether_tools_on_connect">روی این دستگاه اسکن اندپوینت و گرفتن کلید هنگام اتصال انجام می‌شود</string>
+    <string name="aero_design_name">ایرو</string>
+    <string name="aero_connected">متصل هستید</string>
+    <string name="aero_disconnected">قطع اتصال</string>
+    <string name="aero_connecting">در حال اتصال</string>
+    <string name="aero_duration_hint">مدت زمان اتصال</string>
+    <string name="aero_remaining">حجم باقی‌مانده</string>
+    <string name="aero_days_left">%1$d روز باقی‌مانده</string>
+    <string name="aero_no_limit">بدون محدودیت</string>
+    <string name="aero_ended">اشتراک تمام شده</string>
+    <string name="aero_no_server">سرور فعالی نیست</string>
+    <string name="aero_pick_server">برای انتخاب سرور بزنید</string>
+    <string name="aero_support">پشتیبانی</string>
+    <string name="aero_settings">تنظیمات</string>
 </resources>

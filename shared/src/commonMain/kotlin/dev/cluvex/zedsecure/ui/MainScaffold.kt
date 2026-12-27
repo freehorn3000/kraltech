@@ -101,11 +101,21 @@ fun MainScaffold(
     val bento = settings.appDesign == dev.cluvex.zedsecure.domain.model.AppDesign.Bento
     val glass = settings.appDesign == dev.cluvex.zedsecure.domain.model.AppDesign.Glass
     val noir = settings.appDesign == dev.cluvex.zedsecure.domain.model.AppDesign.Noir
-    val tabs = androidx.compose.runtime.remember(settings.navTabs, platform.supportsPerAppProxy) {
-        val available = dev.cluvex.zedsecure.domain.model.NavTab.entries
-            .filter { it != dev.cluvex.zedsecure.domain.model.NavTab.Apps || platform.supportsPerAppProxy }
-            .toSet()
-        dev.cluvex.zedsecure.domain.model.NavTabs.parse(settings.navTabs, available).map { TopDestination.of(it) }
+    val aero = settings.appDesign == dev.cluvex.zedsecure.domain.model.AppDesign.Aero
+    val tabs = androidx.compose.runtime.remember(settings.navTabs, platform.supportsPerAppProxy, aero) {
+        if (aero) {
+            listOf(
+                TopDestination.Home,
+                TopDestination.Servers,
+                TopDestination.Wallet,
+                TopDestination.Account,
+            )
+        } else {
+            val available = dev.cluvex.zedsecure.domain.model.NavTab.entries
+                .filter { it != dev.cluvex.zedsecure.domain.model.NavTab.Apps || platform.supportsPerAppProxy }
+                .toSet()
+            dev.cluvex.zedsecure.domain.model.NavTabs.parse(settings.navTabs, available).map { TopDestination.of(it) }
+        }
     }
     fun orderOf(destination: TopDestination): Int = tabs.indexOf(destination).takeIf { it >= 0 } ?: (tabs.size + destination.ordinal)
     val barStyle = if (bento) settings.bento.navStyle else settings.navBarStyle
@@ -260,6 +270,13 @@ fun MainScaffold(
         dev.cluvex.zedsecure.domain.config.AutoSelectIds.of(sub.id) to stringResource(Res.string.auto_title_for, sub.name)
     }
 
+    val aeroData = dev.cluvex.zedsecure.ui.aero.rememberAeroData(
+        aero = aero,
+        repository = configRepository,
+        platform = platform,
+        profiles = profiles,
+        activeId = activeId,
+    )
     val glassChrome = if (glass) dev.cluvex.zedsecure.ui.glass.rememberGlassChrome() else null
     val noirBackdrop = if (noir && settings.noir.blur && com.kyant.backdrop.isRenderEffectSupported()) {
         com.kyant.backdrop.backdrops.rememberLayerBackdrop()
@@ -274,7 +291,13 @@ fun MainScaffold(
         containerColor = if (glass) androidx.compose.ui.graphics.Color.Transparent else MaterialTheme.colorScheme.background,
         contentColor = MaterialTheme.colorScheme.onBackground,
         bottomBar = {
-            if (!dock && !glass && !noir) {
+            if (aero) {
+                dev.cluvex.zedsecure.ui.aero.AeroTabBar(
+                    tabs = tabs,
+                    current = current,
+                    onSelect = { current = it },
+                )
+            } else if (!dock && !glass && !noir) {
                 dev.cluvex.zedsecure.ui.navigation.ZedNavBar(
                     style = barStyle,
                     tabs = tabs,
@@ -379,6 +402,19 @@ fun MainScaffold(
                     onConnectCoachSeen = {
                         onUpdateSettings { it.copy(connectCoachPending = false, connectCoachSeen = true) }
                     },
+                    aeroServers = aeroData.servers,
+                    aeroAccount = aeroData.account,
+                    aeroOnOpenNotices = {
+                        dev.cluvex.zedsecure.ui.account.AccountNoticesOpen.request()
+                        current = TopDestination.Account
+                    },
+                    aeroOnOpenSupport = {
+                        deepLinkOrigin = current
+                        pendingSettingsPage = dev.cluvex.zedsecure.ui.settings.SettingsPage.Support
+                        current = TopDestination.Settings
+                    },
+                    aeroOnOpenSettings = { current = TopDestination.Settings },
+                    aeroOnOpenAccount = { current = TopDestination.Account },
                     ipApiUrl = settings.ipApiUrl,
                     delayTestUrl = settings.delayTestUrl,
 
@@ -596,7 +632,7 @@ fun MainScaffold(
         val vpnStatus by dev.cluvex.zedsecure.core.VpnManager.status.collectAsStateWithLifecycle()
         val detailsOpen by homeVm.expanded.collectAsStateWithLifecycle()
         HomeFabCluster(
-            visible = current == TopDestination.Home && !bento && !glass && !noir &&
+            visible = current == TopDestination.Home && !bento && !glass && !noir && !aero &&
                 !(detailsOpen && settings.appDesign == dev.cluvex.zedsecure.domain.model.AppDesign.Pixel),
             showSpeedTest = vpnStatus.state == dev.cluvex.zedsecure.domain.model.ConnectionState.Connected &&
                 activeProfile?.isDnsBasedTunnel != true,

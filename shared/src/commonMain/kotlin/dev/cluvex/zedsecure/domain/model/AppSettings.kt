@@ -8,7 +8,7 @@ enum class ColorStyle { ZedSecure, TonalSpot, Vibrant, Expressive, Rainbow, Frui
 
 enum class ColorContrast(val level: Double) { Standard(0.0), Medium(0.5), High(1.0) }
 
-enum class AppDesign { Bento, Pixel, Old, Glass, Noir }
+enum class AppDesign { Aero, Bento, Pixel, Old, Glass, Noir }
 
 enum class ScreenTransition {
     Fade,
@@ -260,7 +260,7 @@ data class AppSettings(
     val customConfigCardColor: Long? = null,
     val customConfigCardTextColor: Long? = null,
 
-    val appDesign: AppDesign = AppDesign.Bento,
+    val appDesign: AppDesign = AppDesign.Aero,
 
     val bento: BentoPrefs = BentoPrefs(),
     val glass: GlassPrefs = GlassPrefs(),
