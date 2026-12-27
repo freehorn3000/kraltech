@@ -67,6 +67,11 @@ class SettingsRepository(context: Context) {
             edit.putBoolean("kill_switch", true)
             edit.putBoolean(KEY_KILL_SWITCH_HARDENED, true).apply()
         }
+        if (!prefs.getBoolean(KEY_AERO_INTRO, false)) {
+            val edit = prefs.edit()
+            edit.putString("app_design", AppDesign.Aero.name)
+            edit.putBoolean(KEY_AERO_INTRO, true).apply()
+        }
         return AppSettings(
 
             themeMode = prefs.enum("theme_mode", d.themeMode),
@@ -597,6 +602,7 @@ class SettingsRepository(context: Context) {
         private const val PREFS_NAME = "zed_settings"
         private const val KEY_ROUTING_DEFAULTS_MIGRATED = "routing_defaults_migrated"
         private const val KEY_BENTO_INTRO = "bento_design_intro"
+        private const val KEY_AERO_INTRO = "aero_design_intro"
         private const val KEY_KILL_SWITCH_HARDENED = "kill_switch_hardened_v1"
         private const val KEY_HEV_DEFAULT = "hev_default_tun"
         private const val LEGACY_RENDEZVOUS = "amp"

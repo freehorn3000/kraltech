@@ -355,14 +355,16 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             }
             val langTag = settings.language.tag ?: resources.configuration.locales[0].language
             val noirBars = settings.appDesign == dev.cluvex.zedsecure.domain.model.AppDesign.Noir
+            val aeroBars = settings.appDesign == dev.cluvex.zedsecure.domain.model.AppDesign.Aero
             val systemDark = isSystemInDarkTheme()
             var noirBarsApplied by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
-            androidx.compose.runtime.LaunchedEffect(noirBars, systemDark) {
-                if (noirBars || noirBarsApplied) {
+            androidx.compose.runtime.LaunchedEffect(noirBars, aeroBars, systemDark) {
+                if (noirBars || aeroBars || noirBarsApplied) {
                     val bars = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
-                    bars.isAppearanceLightStatusBars = !noirBars && !systemDark
-                    bars.isAppearanceLightNavigationBars = !noirBars && !systemDark
-                    noirBarsApplied = noirBars
+                    val light = aeroBars || (!noirBars && !systemDark)
+                    bars.isAppearanceLightStatusBars = light
+                    bars.isAppearanceLightNavigationBars = light
+                    noirBarsApplied = noirBars || aeroBars
                 }
             }
             ZedSecureTheme(

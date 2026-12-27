@@ -41,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -103,6 +104,12 @@ fun AppDesignPicker(selected: AppDesign, onSelect: (AppDesign) -> Unit) {
                         modifier = Modifier.width(cardWidth),
                         onClick = { onSelect(AppDesign.Glass) },
                     ) { dev.cluvex.zedsecure.ui.glass.GlassDesignPreview() }
+                    DesignCard(
+                        name = stringResource(Res.string.aero_design_name),
+                        selected = selected == AppDesign.Aero,
+                        modifier = Modifier.width(cardWidth),
+                        onClick = { onSelect(AppDesign.Aero) },
+                    ) { AeroPreview() }
                     DesignCard(
                         name = stringResource(Res.string.home_design_bento),
                         selected = selected == AppDesign.Bento,
@@ -260,6 +267,40 @@ private fun OldPreview() {
 }
 
 @Composable
+private fun AeroPreview() {
+    Column(
+        Modifier.fillMaxSize().background(Color(0xFFF5F2FF)).padding(8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Spacer(Modifier.height(2.dp))
+        Box(
+            Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .background(Brush.linearGradient(listOf(Color(0xFF8B6CFF), Color(0xFF4E30E0)))),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painterResource(Res.drawable.ic_fill_power),
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        Box(Modifier.size(width = 38.dp, height = 6.dp).clip(CircleShape).background(Color(0xFF16A34A)))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Box(Modifier.weight(1f).height(24.dp).clip(RoundedCornerShape(7.dp)).background(Color.White))
+            Box(Modifier.weight(1f).height(24.dp).clip(RoundedCornerShape(7.dp)).background(Color.White))
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Box(Modifier.weight(1f).height(20.dp).clip(RoundedCornerShape(7.dp)).background(Color(0xFFEDE7FF)))
+            Box(Modifier.weight(1f).height(20.dp).clip(RoundedCornerShape(7.dp)).background(Color(0xFFE6F6FE)))
+        }
+    }
+}
+
+@Composable
 private fun GlassDesignPicker(selected: AppDesign, onSelect: (AppDesign) -> Unit) {
     val c = dev.cluvex.zedsecure.ui.glass.Glass.colors
     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -278,6 +319,7 @@ private fun GlassDesignPicker(selected: AppDesign, onSelect: (AppDesign) -> Unit
                 Triple(AppDesign.Pixel, Res.string.home_design_pixel, 2),
                 Triple(AppDesign.Old, Res.string.home_design_old, 3),
                 Triple(AppDesign.Noir, Res.string.noir_settings_design_name, 4),
+                Triple(AppDesign.Aero, Res.string.aero_design_name, 5),
             )
             items.forEach { (design, label, kind) ->
                 val on = selected == design
@@ -302,6 +344,7 @@ private fun GlassDesignPicker(selected: AppDesign, onSelect: (AppDesign) -> Unit
                             1 -> BentoPreviewCard()
                             2 -> PixelPreview()
                             4 -> NoirSettingsDesignPreview()
+                            5 -> AeroPreview()
                             else -> OldPreview()
                         }
                     }
@@ -326,6 +369,7 @@ private fun NoirDesignPicker(selected: AppDesign, onSelect: (AppDesign) -> Unit)
         AppDesign.Bento to Res.string.home_design_bento,
         AppDesign.Pixel to Res.string.home_design_pixel,
         AppDesign.Old to Res.string.home_design_old,
+        AppDesign.Aero to Res.string.aero_design_name,
     )
     SettingsSegment {
         Row(
@@ -344,6 +388,7 @@ private fun NoirDesignPicker(selected: AppDesign, onSelect: (AppDesign) -> Unit)
                         AppDesign.Bento -> BentoPreviewCard()
                         AppDesign.Pixel -> PixelPreview()
                         AppDesign.Old -> OldPreview()
+                        AppDesign.Aero -> AeroPreview()
                     }
                 }
             }

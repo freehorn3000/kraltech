@@ -809,6 +809,7 @@ private fun BentoRoot(
             AppDesign.Old -> Res.string.home_design_old
             AppDesign.Glass -> Res.string.glass_design_name
             AppDesign.Noir -> Res.string.noir_settings_design_name
+            AppDesign.Aero -> Res.string.aero_design_name
         },
     )
     val paletteName = stringResource(

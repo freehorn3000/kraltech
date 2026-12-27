@@ -2192,4 +2192,17 @@
     <string name="aether_keys_api_hint">Where requests for new keys go. Leave these empty to use Cloudflare\'s own address.</string>
     <string name="aether_api_address_hint">An IP address or domain name, with or without a port</string>
     <string name="aether_tools_on_connect">On this device the endpoint scan and new keys run when you connect</string>
+    <string name="aero_design_name">Aero</string>
+    <string name="aero_connected">Connected</string>
+    <string name="aero_disconnected">Disconnected</string>
+    <string name="aero_connecting">Connecting</string>
+    <string name="aero_duration_hint">Connection time</string>
+    <string name="aero_remaining">Remaining traffic</string>
+    <string name="aero_days_left">%1$d days left</string>
+    <string name="aero_no_limit">No time limit</string>
+    <string name="aero_ended">Subscription ended</string>
+    <string name="aero_no_server">No active server</string>
+    <string name="aero_pick_server">Tap to choose a server</string>
+    <string name="aero_support">Support</string>
+    <string name="aero_settings">Settings</string>
 </resources>

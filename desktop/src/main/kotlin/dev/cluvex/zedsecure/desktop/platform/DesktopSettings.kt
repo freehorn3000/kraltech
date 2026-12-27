@@ -67,6 +67,14 @@ class DesktopSettings(private val store: KeyValueStore) {
             }
             current = moved
         }
+        if (current != null && store.getString(AERO_KEY) != AERO_VERSION) {
+            val moved = current.copy(appDesign = dev.cluvex.zedsecure.domain.model.AppDesign.Aero)
+            runCatching {
+                store.putString(KEY, json.encodeToString(AppSettings.serializer(), moved))
+                store.putString(AERO_KEY, AERO_VERSION)
+            }
+            current = moved
+        }
         if (store.getString(MODE_KEY) != MODE_VERSION) {
             val migrated = (current ?: AppSettings()).copy(runMode = RunMode.SystemProxy)
             runCatching {
@@ -92,6 +100,8 @@ class DesktopSettings(private val store: KeyValueStore) {
         const val MODE_KEY = "run_mode_version"
         const val DESIGN_KEY = "design_version"
         const val DESIGN_VERSION = "bento"
+        const val AERO_KEY = "aero_design_version"
+        const val AERO_VERSION = "1"
         const val MODE_VERSION = "2"
         const val DEFAULTS_KEY = "routing_defaults_version"
         const val DEFAULTS_VERSION = "3"
