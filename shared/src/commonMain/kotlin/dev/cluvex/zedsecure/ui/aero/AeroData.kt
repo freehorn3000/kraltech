@@ -51,7 +51,7 @@ fun rememberAeroData(
                 AeroServer(
                     id = p.id,
                     name = p.name,
-                    detail = p.transportLabel.removeSuffix(" · sing-box"),
+                    detail = "",
                     countryCode = ProfileCountry.of(p),
                     pingMs = p.lastPingMs,
                     selected = p.id == activeId,

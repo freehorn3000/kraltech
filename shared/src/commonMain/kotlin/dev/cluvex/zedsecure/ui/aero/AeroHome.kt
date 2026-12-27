@@ -65,6 +65,7 @@ import dev.cluvex.zedsecure.ui.components.FlagBadge
 import dev.cluvex.zedsecure.ui.connection.ConnectionUiState
 import dev.cluvex.zedsecure.ui.format.formatRate
 import dev.cluvex.zedsecure.ui.navigation.TopDestination
+import dev.cluvex.zedsecure.ui.servers.countryName
 import dev.cluvex.zedsecure.ui.update.UpdateBadgeState
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
@@ -456,7 +457,6 @@ private fun AeroServerCard(
         Brush.linearGradient(listOf(Color.White, Color.White))
     }
     val titleColor = if (selected) Color.White else AeroInk
-    val subColor = if (selected) Color.White.copy(alpha = 0.82f) else AeroMuted
     val ping = server.pingMs?.takeIf { it > 0 }
     val pingColor = when {
         selected -> Color.White
@@ -465,6 +465,8 @@ private fun AeroServerCard(
         ping < 200 -> AeroAmber
         else -> AeroRed
     }
+    val country = server.countryCode?.let { countryName(it) }?.takeIf { it.isNotBlank() }
+        ?: server.name
     Row(
         modifier = modifier
             .height(88.dp)
@@ -472,33 +474,15 @@ private fun AeroServerCard(
             .clip(shape)
             .background(fill)
             .then(if (selected) Modifier else Modifier.border(1.dp, AeroCardBorder, shape))
-            .semantics { contentDescription = server.name }
+            .semantics { contentDescription = country }
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         FlagBadge(countryCode = server.countryCode, size = 24.dp)
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = server.name,
-                color = titleColor,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = server.detail.ifBlank { server.countryCode.orEmpty() },
-                color = subColor,
-                style = MaterialTheme.typography.labelSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Spacer(Modifier.width(6.dp))
-        Column(horizontalAlignment = Alignment.End) {
+        Spacer(Modifier.width(8.dp))
+        // ping is shown before the country name
+        Column(horizontalAlignment = Alignment.Start) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier
@@ -514,15 +498,26 @@ private fun AeroServerCard(
                     fontWeight = FontWeight.SemiBold,
                 )
             }
-            if (selected) {
-                Spacer(Modifier.height(3.dp))
-                Icon(
-                    painter = painterResource(Res.drawable.ic_check),
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(13.dp),
-                )
-            }
+        }
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = country,
+                color = titleColor,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (selected) {
+            Spacer(Modifier.width(6.dp))
+            Icon(
+                painter = painterResource(Res.drawable.ic_check),
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(13.dp),
+            )
         }
     }
 }
