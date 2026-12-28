@@ -2198,4 +2198,8 @@
     <string name="aero_pick_server">برای انتخاب سرور بزنید</string>
     <string name="aero_support">پشتیبانی</string>
     <string name="aero_settings">تنظیمات</string>
+    <string name="aero_location">مکان</string>
+    <string name="aero_time_left">زمان باقی‌مانده</string>
+    <string name="aero_of_total">از %1$s GB</string>
+    <string name="aero_days_unit">روز</string>
 </resources>

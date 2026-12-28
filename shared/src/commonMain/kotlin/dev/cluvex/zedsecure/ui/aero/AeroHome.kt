@@ -85,7 +85,6 @@ private val AeroInk = Color(0xFF1E1A2E)
 private val AeroMuted = Color(0xFF8B85A3)
 private val AeroCardBorder = Color(0xFFE9E3FA)
 private val AeroCyan = Color(0xFF0EA5E9)
-private val AeroAmber = Color(0xFFF59E0B)
 
 /** One server card shown on the Aero home screen. Values come from real profiles. */
 data class AeroServer(
@@ -201,18 +200,12 @@ fun AeroHome(
                 )
 
                 Spacer(Modifier.height(22.dp))
-                AeroServerGrid(
-                    servers = servers,
-                    onPickServer = onPickServer,
-                    onOpenServers = onOpenServers,
-                )
-
-                Spacer(Modifier.height(12.dp))
-                AeroStatsRow(
+                AeroMainGrid(
+                    server = servers.firstOrNull { it.selected },
                     downloadBps = ui.downloadBps,
                     uploadBps = ui.uploadBps,
                     connected = connected,
-                    modifier = Modifier.fillMaxWidth(),
+                    onOpenServers = onOpenServers,
                 )
 
                 if (account != null && account.hasAccount) {
@@ -378,245 +371,165 @@ private fun AeroConnectButton(
     }
 }
 
-/* ---------------------------------------------------------------- servers -- */
+/* ------------------------------------------------------------- main grid -- */
 
 @Composable
-private fun AeroServerGrid(
-    servers: List<AeroServer>,
-    onPickServer: (String) -> Unit,
-    onOpenServers: () -> Unit,
-) {
-    if (servers.isEmpty()) {
-        val shape = RoundedCornerShape(20.dp)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .shadow(3.dp, shape)
-                .clip(shape)
-                .background(Color.White)
-                .border(1.dp, AeroCardBorder, shape)
-                .clickable(role = Role.Button, onClick = onOpenServers)
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                painter = painterResource(Res.drawable.ic_dns),
-                contentDescription = null,
-                tint = AeroPurple,
-                modifier = Modifier.size(22.dp),
-            )
-            Spacer(Modifier.width(10.dp))
-            Column {
-                Text(
-                    text = stringResource(Res.string.aero_no_server),
-                    color = AeroInk,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    text = stringResource(Res.string.aero_pick_server),
-                    color = AeroMuted,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-        }
-        return
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        servers.chunked(2).forEach { rowItems ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                rowItems.forEach { server ->
-                    AeroServerCard(
-                        server = server,
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            if (server.selected) onOpenServers() else onPickServer(server.id)
-                        },
-                    )
-                }
-                if (rowItems.size == 1) Spacer(Modifier.weight(1f))
-            }
-        }
-    }
-}
-
-@Composable
-private fun AeroServerCard(
-    server: AeroServer,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    val shape = RoundedCornerShape(20.dp)
-    val selected = server.selected
-    val fill = if (selected) {
-        Brush.linearGradient(listOf(Color(0xFF8B6CFF), AeroPurpleDeep))
-    } else {
-        Brush.linearGradient(listOf(Color.White, Color.White))
-    }
-    val titleColor = if (selected) Color.White else AeroInk
-    val ping = server.pingMs?.takeIf { it > 0 }
-    val pingColor = when {
-        selected -> Color.White
-        ping == null -> AeroMuted
-        ping < 100 -> AeroGreen
-        ping < 200 -> AeroAmber
-        else -> AeroRed
-    }
-    val country = server.countryCode?.let { countryName(it) }?.takeIf { it.isNotBlank() }
-        ?: server.name
-    Row(
-        modifier = modifier
-            .height(88.dp)
-            .shadow(if (selected) 10.dp else 3.dp, shape)
-            .clip(shape)
-            .background(fill)
-            .then(if (selected) Modifier else Modifier.border(1.dp, AeroCardBorder, shape))
-            .semantics { contentDescription = country }
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        FlagBadge(countryCode = server.countryCode, size = 24.dp)
-        Spacer(Modifier.width(8.dp))
-        // ping is shown before the country name
-        Column(horizontalAlignment = Alignment.Start) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(if (selected) Color.White else pingColor),
-                )
-                Spacer(Modifier.width(4.dp))
-                Text(
-                    text = if (ping != null) "$ping ms" else "—",
-                    color = pingColor,
-                    style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Ltr),
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-        }
-        Spacer(Modifier.width(8.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = country,
-                color = titleColor,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (selected) {
-            Spacer(Modifier.width(6.dp))
-            Icon(
-                painter = painterResource(Res.drawable.ic_check),
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(13.dp),
-            )
-        }
-    }
-}
-
-/* ---------------------------------------------------------------- traffic -- */
-
-@Composable
-private fun AeroStatsRow(
+private fun AeroMainGrid(
+    server: AeroServer?,
     downloadBps: Long,
     uploadBps: Long,
     connected: Boolean,
-    modifier: Modifier = Modifier,
+    onOpenServers: () -> Unit,
 ) {
     val down = formatRate(if (connected) downloadBps else 0L)
     val up = formatRate(if (connected) uploadBps else 0L)
-    Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    val ping = server?.pingMs?.takeIf { it > 0 }
+    val country = server?.countryCode?.let { countryName(it) }?.takeIf { it.isNotBlank() }
+        ?: server?.name
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            AeroPhotoCard(
+                modifier = Modifier.weight(1f),
+                onClick = onOpenServers,
+                label = stringResource(Res.string.aero_location),
+                value = country ?: stringResource(Res.string.aero_no_server),
+                trailing = Res.drawable.ic_keyboard_arrow_down,
+                icon = {
+                    FlagBadge(countryCode = server?.countryCode, size = 26.dp)
+                },
+            )
+            AeroPhotoCard(
+                modifier = Modifier.weight(1f),
+                onClick = onOpenServers,
+                label = stringResource(Res.string.home_ping),
+                value = if (ping != null) "$ping ms" else "\u2014",
+                ltr = true,
+                icon = {
+                    AeroCardIcon(
+                        icon = Res.drawable.ic_sync,
+                        tint = Color.White,
+                        background = Color(0xFF22C3F5),
+                    )
+                },
+                tint = Color(0xFF22C3F5),
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            AeroPhotoCard(
+                modifier = Modifier.weight(1f),
+                label = stringResource(Res.string.home_upload),
+                value = "${up.first} ${up.second}",
+                ltr = true,
+                drawAccent = false,
+                icon = {
+                    AeroCardIcon(
+                        icon = Res.drawable.ic_upload,
+                        tint = Color.White,
+                        background = Color(0xFF22C3F5),
+                    )
+                },
+            )
+            AeroPhotoCard(
+                modifier = Modifier.weight(1f),
+                label = stringResource(Res.string.home_download),
+                value = "${down.first} ${down.second}",
+                ltr = true,
+                icon = {
+                    AeroCardIcon(
+                        icon = Res.drawable.ic_download,
+                        tint = Color.White,
+                        background = Color(0xFF22C55E),
+                    )
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun AeroCardIcon(
+    icon: DrawableResource,
+    tint: Color,
+    background: Color,
+) {
+    Box(
+        modifier = Modifier
+            .size(30.dp)
+            .clip(CircleShape)
+            .background(background),
+        contentAlignment = Alignment.Center,
     ) {
-        AeroStatCard(
-            modifier = Modifier.weight(1f),
-            icon = Res.drawable.ic_download,
-            label = stringResource(Res.string.home_download),
-            value = down.first,
-            unit = down.second,
-            accent = AeroPurple,
-            tint = AeroPurpleSoft,
-        )
-        AeroStatCard(
-            modifier = Modifier.weight(1f),
-            icon = Res.drawable.ic_upload,
-            label = stringResource(Res.string.home_upload),
-            value = up.first,
-            unit = up.second,
-            accent = AeroCyan,
-            tint = Color(0xFFE6F6FE),
+        Icon(
+            painter = painterResource(icon),
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(17.dp),
         )
     }
 }
 
 @Composable
-private fun AeroStatCard(
-    icon: DrawableResource,
+private fun AeroPhotoCard(
     label: String,
     value: String,
-    unit: String,
-    accent: Color,
-    tint: Color,
+    icon: @Composable () -> Unit,
     modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    ltr: Boolean = false,
+    trailing: DrawableResource? = null,
+    tint: Color = Color(0xFF22C3F5),
+    drawAccent: Boolean = true,
 ) {
     val shape = RoundedCornerShape(20.dp)
+    val base = modifier
+        .height(82.dp)
+        .shadow(8.dp, shape)
+        .clip(shape)
+        .background(Brush.linearGradient(listOf(Color(0xFF8666FF), Color(0xFF5A38E8))))
     Row(
-        modifier = modifier
-            .height(78.dp)
-            .shadow(3.dp, shape)
-            .clip(shape)
-            .background(Color.White)
-            .border(1.dp, AeroCardBorder, shape)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+        modifier = (if (onClick != null) base.clickable(role = Role.Button, onClick = onClick) else base)
+            .padding(horizontal = 10.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier
-                .size(36.dp)
-                .clip(CircleShape)
-                .background(tint),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                painter = painterResource(icon),
-                contentDescription = null,
-                tint = accent,
-                modifier = Modifier.size(19.dp),
-            )
-        }
-        Spacer(Modifier.width(9.dp))
+        icon()
+        Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 text = label,
-                color = AeroMuted,
+                color = Color.White.copy(alpha = 0.82f),
                 style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.height(2.dp))
-            Row(verticalAlignment = Alignment.Bottom) {
+            Spacer(Modifier.height(1.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = value,
-                    color = AeroInk,
-                    style = MaterialTheme.typography.titleLarge.copy(textDirection = TextDirection.Ltr),
+                    color = Color.White,
+                    style = if (ltr) {
+                        MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Ltr)
+                    } else {
+                        MaterialTheme.typography.titleMedium
+                    },
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.width(4.dp))
-                Text(
-                    text = unit,
-                    color = AeroMuted,
-                    style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Ltr),
-                    modifier = Modifier.padding(bottom = 3.dp),
-                )
+                if (trailing != null) {
+                    Spacer(Modifier.width(2.dp))
+                    Icon(
+                        painter = painterResource(trailing),
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.9f),
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
         }
     }
@@ -629,58 +542,139 @@ private fun AeroSubscriptionCard(
     account: PanelAccount,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(20.dp)
     val total = account.volumeGb
     val remaining = (account.volumeGb - account.usedGb).coerceAtLeast(0.0)
     val fraction = if (total > 0) (remaining / total).toFloat().coerceIn(0f, 1f) else 0f
     val ended = account.ended || (!account.noTimeLimit && account.daysLeft <= 0)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        AeroInfoBox(
+            modifier = Modifier.weight(1f),
+            icon = Res.drawable.ic_fill_database,
+            iconTint = AeroPurple,
+            iconBackground = AeroPurpleSoft,
+            label = stringResource(Res.string.aero_remaining),
+            value = aeroNum(remaining),
+            unit = "GB",
+            caption = if (total > 0) stringResource(Res.string.aero_of_total, aeroNum(total)) else null,
+            progress = fraction,
+            onClick = onClick,
+        )
+        AeroInfoBox(
+            modifier = Modifier.weight(1f),
+            icon = Res.drawable.ic_schedule,
+            iconTint = if (ended) AeroRed else AeroGreen,
+            iconBackground = if (ended) Color(0xFFFDE4E5) else Color(0xFFDCFCE7),
+            label = stringResource(Res.string.aero_time_left),
+            value = when {
+                account.noTimeLimit -> "\u221e"
+                ended -> "0"
+                else -> account.daysLeft.toString()
+            },
+            unit = if (account.noTimeLimit) "" else stringResource(Res.string.aero_days_unit),
+            caption = when {
+                account.noTimeLimit -> stringResource(Res.string.aero_no_limit)
+                ended -> stringResource(Res.string.aero_ended)
+                else -> null
+            },
+            captionColor = if (ended) AeroRed else AeroMuted,
+            onClick = onClick,
+        )
+    }
+}
+
+@Composable
+private fun AeroInfoBox(
+    icon: DrawableResource,
+    iconTint: Color,
+    iconBackground: Color,
+    label: String,
+    value: String,
+    unit: String,
+    caption: String?,
+    modifier: Modifier = Modifier,
+    captionColor: Color = AeroMuted,
+    progress: Float? = null,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(20.dp)
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
+        modifier = modifier
+            .height(118.dp)
             .shadow(3.dp, shape)
             .clip(shape)
             .background(Color.White)
             .border(1.dp, AeroCardBorder, shape)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .background(iconBackground),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(icon),
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(15.dp),
+                )
+            }
+            Spacer(Modifier.width(7.dp))
             Text(
-                text = stringResource(Res.string.aero_remaining),
+                text = label,
                 color = AeroMuted,
-                style = MaterialTheme.typography.labelMedium,
-            )
-            Spacer(Modifier.weight(1f))
-            Text(
-                text = "${aeroNum(remaining)} / ${aeroNum(total)} GB",
-                color = AeroInk,
-                style = MaterialTheme.typography.labelLarge.copy(textDirection = TextDirection.Ltr),
-                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
-        Spacer(Modifier.height(8.dp))
-        LinearProgressIndicator(
-            progress = { fraction },
-            color = AeroPurple,
-            trackColor = AeroPurpleSoft,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(7.dp)
-                .clip(CircleShape),
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = when {
-                account.noTimeLimit -> stringResource(Res.string.aero_no_limit)
-                ended -> stringResource(Res.string.aero_ended)
-                else -> stringResource(Res.string.aero_days_left, account.daysLeft)
-            },
-            color = if (ended) AeroRed else AeroMuted,
-            style = MaterialTheme.typography.labelMedium,
-        )
+        Spacer(Modifier.weight(1f))
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                text = value,
+                color = AeroInk,
+                style = MaterialTheme.typography.titleLarge.copy(textDirection = TextDirection.Ltr),
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (unit.isNotBlank()) {
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = unit,
+                    color = AeroMuted,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.padding(bottom = 3.dp),
+                )
+            }
+        }
+        if (caption != null) {
+            Text(
+                text = caption,
+                color = captionColor,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (progress != null) {
+            Spacer(Modifier.height(6.dp))
+            LinearProgressIndicator(
+                progress = { progress },
+                color = AeroPurple,
+                trackColor = AeroPurpleSoft,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(5.dp)
+                    .clip(CircleShape),
+            )
+        }
     }
 }
 
