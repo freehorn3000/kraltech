@@ -80,20 +80,41 @@ import org.jetbrains.compose.resources.stringResource
 
 /* ---------------------------------------------------------------- palette -- */
 
-private val BgTop = Color(0xFF0B0716)
-private val BgBottom = Color(0xFF170D2C)
-private val CardBg = Color(0xFF171029)
-private val CardBgSoft = Color(0xFF201635)
-private val Purple = Color(0xFF5B2BB5)
-private val PurpleSoft = Color(0xFF7B3FE4)
-private val Lime = Color(0xFFC9F53D)
-private val LimeDeep = Color(0xFF9BD10F)
-private val Ink = Color(0xFF10130A)
-private val TextMain = Color(0xFFF3EFFF)
-private val TextMuted = Color(0xFF9C93B8)
-private val FieldBg = Color(0xFF1E1633)
-private val Danger = Color(0xFFE9576A)
-private val Good = Color(0xFF2ECC71)
+/**
+ * The account, wallet and orders screens follow the Aero palette when the Aero
+ * design is active. The theme sets this flag before the content draws.
+ */
+object AccountAero {
+    var active: Boolean = false
+}
+
+private val BgTop get() = if (AccountAero.active) Color(0xFFF8F6FF) else Color(0xFF0B0716)
+private val BgBottom get() = if (AccountAero.active) Color(0xFFEFEAFF) else Color(0xFF170D2C)
+private val CardBg get() = if (AccountAero.active) Color.White else Color(0xFF171029)
+private val CardBgSoft get() = if (AccountAero.active) Color(0xFFF3EEFF) else Color(0xFF201635)
+private val Purple get() = if (AccountAero.active) Color(0xFF6A4BFF) else Color(0xFF5B2BB5)
+private val PurpleSoft get() = if (AccountAero.active) Color(0xFF8B6CFF) else Color(0xFF7B3FE4)
+private val Lime get() = if (AccountAero.active) Color(0xFF6A4BFF) else Color(0xFFC9F53D)
+private val LimeDeep get() = if (AccountAero.active) Color(0xFF8B6CFF) else Color(0xFF9BD10F)
+private val Ink get() = if (AccountAero.active) Color.White else Color(0xFF10130A)
+private val TextMain get() = if (AccountAero.active) Color(0xFF1E1A2E) else Color(0xFFF3EFFF)
+private val TextMuted get() = if (AccountAero.active) Color(0xFF8B85A3) else Color(0xFF9C93B8)
+private val FieldBg get() = if (AccountAero.active) Color(0xFFF6F3FF) else Color(0xFF1E1633)
+private val Danger get() = if (AccountAero.active) Color(0xFFE5484D) else Color(0xFFE9576A)
+private val Good get() = if (AccountAero.active) Color(0xFF16A34A) else Color(0xFF2ECC71)
+private val OnAccent get() = if (AccountAero.active) Color.White else TextMain
+private val Divider get() = if (AccountAero.active) Color(0xFFE9E3FA) else Color(0xFF2A2043)
+private val FieldBorder get() = if (AccountAero.active) Color(0xFFDDD5FA) else Color(0xFF33264F)
+private val DisabledBg get() = if (AccountAero.active) Color(0xFFD9D1F5) else Color(0xFF3B4252)
+private val DangerSoft get() = if (AccountAero.active) Color(0xFFFDE4E5) else Color(0xFF2A1526)
+private val SelectedBg get() = if (AccountAero.active) Color(0xFFEDE7FF) else Color(0xFF232B18)
+private val CardBorder get() = if (AccountAero.active) Color(0xFFE9E3FA) else Color(0xFF2C2145)
+private val MutedDot get() = if (AccountAero.active) Color(0xFFD9D1F5) else Color(0xFF3A2F55)
+private val DashedBorder get() = if (AccountAero.active) Color(0xFFB9A8F5) else Color(0xFF4C3B72)
+private val LogoBg get() = if (AccountAero.active) Color(0xFFEDE7FF) else Color(0xFF1A1030)
+private val GaugeTrack get() = if (AccountAero.active) Color(0xFFEDE7FF) else Color(0xFF2B2142)
+private val LimeSoftBg get() = if (AccountAero.active) Color(0xFFEDE7FF) else Color(0xFF17240F)
+private val Pending get() = if (AccountAero.active) Color(0xFFB4690E) else Color(0xFFFFB74D)
 
 @Composable
 fun AccountScreen(
@@ -725,7 +746,7 @@ private fun AuthTopBar(onBack: (() -> Unit)? = null) {
             modifier = Modifier
                 .size(42.dp)
                 .background(CardBgSoft, CircleShape)
-                .border(1.dp, Color(0xFF33264F), CircleShape)
+                .border(1.dp, FieldBorder, CircleShape)
                 .then(if (onBack != null) Modifier.clickable { onBack() } else Modifier),
             contentAlignment = Alignment.Center,
         ) {
@@ -756,7 +777,7 @@ private fun AuthField(
         modifier = Modifier
             .fillMaxWidth()
             .background(FieldBg, RoundedCornerShape(50))
-            .border(1.dp, Color(0xFF33264F), RoundedCornerShape(50))
+            .border(1.dp, FieldBorder, RoundedCornerShape(50))
             .padding(horizontal = 18.dp, vertical = 15.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -796,7 +817,7 @@ private fun AuthButton(text: String, enabled: Boolean, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .background(
-                color = if (enabled) Lime else Color(0xFF3B4252),
+                color = if (enabled) Lime else DisabledBg,
                 shape = RoundedCornerShape(50),
             )
             .clickable(enabled = enabled) { onClick() }
@@ -856,9 +877,9 @@ private fun AuthDivider() {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Box(Modifier.weight(1f).height(1.dp).background(Color(0xFF2A2043)))
+        Box(Modifier.weight(1f).height(1.dp).background(Divider))
         Text(text = "یا", style = TextStyle(color = TextMuted, fontSize = 11.sp))
-        Box(Modifier.weight(1f).height(1.dp).background(Color(0xFF2A2043)))
+        Box(Modifier.weight(1f).height(1.dp).background(Divider))
     }
 }
 
@@ -1235,12 +1256,12 @@ private fun UsagePlanCard(
         modifier = Modifier
             .fillMaxWidth()
             .background(
-                color = if (selected) Color(0xFF232B18) else CardBg,
+                color = if (selected) SelectedBg else CardBg,
                 shape = RoundedCornerShape(20.dp),
             )
             .border(
                 width = if (selected) 1.5.dp else 1.dp,
-                color = if (selected) Lime else Color(0xFF2C2145),
+                color = if (selected) Lime else CardBorder,
                 shape = RoundedCornerShape(20.dp),
             )
             .clickable { onClick() }
@@ -1296,12 +1317,12 @@ private fun PlanCard(
         modifier = Modifier
             .fillMaxWidth()
             .background(
-                color = if (selected) Color(0xFF232B18) else CardBg,
+                color = if (selected) SelectedBg else CardBg,
                 shape = RoundedCornerShape(20.dp),
             )
             .border(
                 width = if (selected) 1.5.dp else 1.dp,
-                color = if (selected) Lime else Color(0xFF2C2145),
+                color = if (selected) Lime else CardBorder,
                 shape = RoundedCornerShape(20.dp),
             )
             .clickable { onClick() }
@@ -1466,7 +1487,7 @@ private fun TimelineStep(
     val dotColor = when {
         done -> Good
         active -> PurpleSoft
-        else -> Color(0xFF3A2F55)
+        else -> MutedDot
     }
     Row(
         modifier = Modifier.fillMaxWidth().height(if (hint != null) 46.dp else 34.dp),
@@ -1514,7 +1535,7 @@ private fun TimelineStep(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(1.dp)
-                .background(Color(0xFF2A2043)),
+                .background(Divider),
         )
     }
 }
@@ -1587,7 +1608,7 @@ private fun TopBar(
                 style = TextStyle(color = Danger, fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
                 modifier = Modifier
                     .clickable { onLogout() }
-                    .background(Color(0xFF2A1526), RoundedCornerShape(10.dp))
+                    .background(DangerSoft, RoundedCornerShape(10.dp))
                     .padding(horizontal = 10.dp, vertical = 6.dp),
             )
         }
@@ -1623,7 +1644,7 @@ private fun StatusChip(active: Boolean) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(if (active) Lime else Color(0xFF2A1526), RoundedCornerShape(14.dp))
+            .background(if (active) Lime else DangerSoft, RoundedCornerShape(14.dp))
             .padding(horizontal = 14.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
@@ -1650,7 +1671,7 @@ private fun Gauge(remainingGb: Double, usedPct: Double) {
             val stroke = 16.dp.toPx()
             val inset = stroke / 2
             drawArc(
-                color = Color(0xFF2B2142),
+                color = GaugeTrack,
                 startAngle = 135f,
                 sweepAngle = 270f,
                 useCenter = false,
@@ -1688,7 +1709,7 @@ private fun StatCard(title: String, value: String, modifier: Modifier = Modifier
     Column(
         modifier = modifier
             .background(CardBg, RoundedCornerShape(18.dp))
-            .border(1.dp, Color(0xFF2A2043), RoundedCornerShape(18.dp))
+            .border(1.dp, Divider, RoundedCornerShape(18.dp))
             .padding(vertical = 16.dp, horizontal = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1710,7 +1731,7 @@ private fun LimeButton(text: String, enabled: Boolean, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .background(
-                color = if (enabled) Lime else Color(0xFF3B4252),
+                color = if (enabled) Lime else DisabledBg,
                 shape = RoundedCornerShape(16.dp),
             )
             .clickable(enabled = enabled) { onClick() }
@@ -1734,7 +1755,7 @@ private fun PurpleButton(text: String, enabled: Boolean, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .background(
-                color = if (enabled) Purple else Color(0xFF3B4252),
+                color = if (enabled) Purple else DisabledBg,
                 shape = RoundedCornerShape(16.dp),
             )
             .clickable(enabled = enabled) { onClick() }
@@ -1743,7 +1764,7 @@ private fun PurpleButton(text: String, enabled: Boolean, onClick: () -> Unit) {
     ) {
         Text(
             text = text,
-            style = TextStyle(color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+            style = TextStyle(color = OnAccent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
         )
     }
 }
@@ -1760,7 +1781,7 @@ private fun DarkField(
         modifier = Modifier
             .fillMaxWidth()
             .background(FieldBg, RoundedCornerShape(14.dp))
-            .border(1.dp, Color(0xFF33264F), RoundedCornerShape(14.dp))
+            .border(1.dp, FieldBorder, RoundedCornerShape(14.dp))
             .padding(horizontal = 16.dp, vertical = 15.dp),
     ) {
         if (value.isEmpty()) {
@@ -1789,7 +1810,7 @@ private fun DashedPicker(label: String, hint: String, onClick: () -> Unit) {
             .fillMaxWidth()
             .drawBehind {
                 drawRoundRect(
-                    color = Color(0xFF4C3B72),
+                    color = DashedBorder,
                     style = Stroke(
                         width = 2.dp.toPx(),
                         pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 12f)),
@@ -1803,7 +1824,7 @@ private fun DashedPicker(label: String, hint: String, onClick: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box(
-            modifier = Modifier.size(46.dp).background(Color(0xFF2A2043), RoundedCornerShape(12.dp)),
+            modifier = Modifier.size(46.dp).background(Divider, RoundedCornerShape(12.dp)),
             contentAlignment = Alignment.Center,
         ) {
             Text("▣", style = TextStyle(color = Lime, fontSize = 20.sp))
@@ -1816,7 +1837,7 @@ private fun DashedPicker(label: String, hint: String, onClick: () -> Unit) {
 @Composable
 private fun CylinderIcon() {
     Column(
-        modifier = Modifier.size(34.dp).background(Color(0xFF2A2043), RoundedCornerShape(10.dp)),
+        modifier = Modifier.size(34.dp).background(Divider, RoundedCornerShape(10.dp)),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -1829,7 +1850,7 @@ private fun ZLogo(size: Int) {
     Box(
         modifier = Modifier
             .size(size.dp)
-            .background(Color(0xFF1A1030), RoundedCornerShape((size / 3).dp))
+            .background(LogoBg, RoundedCornerShape((size / 3).dp))
             .border(2.dp, PurpleSoft, RoundedCornerShape((size / 3).dp)),
         contentAlignment = Alignment.Center,
     ) {
@@ -1878,7 +1899,7 @@ private fun DarkCard(modifier: Modifier = Modifier, content: @Composable ColumnS
         modifier = modifier
             .fillMaxWidth()
             .background(CardBg, RoundedCornerShape(20.dp))
-            .border(1.dp, Color(0xFF2A2043), RoundedCornerShape(20.dp))
+            .border(1.dp, Divider, RoundedCornerShape(20.dp))
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) { content() }
@@ -1892,7 +1913,7 @@ private fun WalletStrip(balanceIrial: Long?, onWallet: () -> Unit, onOrders: () 
         modifier = Modifier
             .fillMaxWidth()
             .background(CardBg, RoundedCornerShape(18.dp))
-            .border(1.dp, Color(0xFF2A2043), RoundedCornerShape(18.dp))
+            .border(1.dp, Divider, RoundedCornerShape(18.dp))
             .clickable { onWallet() }
             .padding(horizontal = 16.dp, vertical = 14.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1979,7 +2000,7 @@ private fun WalletBlock(
                         style = TextStyle(
                             color = when (topup.status) {
                                 "approved" -> Good
-                                "pending" -> Color(0xFFFFB74D)
+                                "pending" -> Pending
                                 else -> Danger
                             },
                             fontSize = 11.sp,
@@ -2123,7 +2144,7 @@ private fun TopUpBlock(
                 )
                 Box(
                     modifier = Modifier
-                        .background(Color(0xFF232B18), RoundedCornerShape(12.dp))
+                        .background(SelectedBg, RoundedCornerShape(12.dp))
                         .border(1.dp, Lime, RoundedCornerShape(12.dp))
                         .clickable {
                             platform.copyToClipboard(card.filter { it in '0'..'9' })
@@ -2179,7 +2200,7 @@ private fun AmountInput(value: String, onChange: (String) -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .background(FieldBg, RoundedCornerShape(16.dp))
-            .border(1.dp, Color(0xFF33264F), RoundedCornerShape(16.dp))
+            .border(1.dp, FieldBorder, RoundedCornerShape(16.dp))
             .padding(horizontal = 16.dp, vertical = 18.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -2287,7 +2308,7 @@ private fun ReceiptErrorBlock(ui: AccountUi, onPickAgain: () -> Unit, onBack: ()
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Box(
-            modifier = Modifier.size(84.dp).background(Color(0xFF2A1526), CircleShape),
+            modifier = Modifier.size(84.dp).background(DangerSoft, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Text("!", style = TextStyle(color = Danger, fontSize = 44.sp, fontWeight = FontWeight.Bold))
@@ -2488,7 +2509,7 @@ private fun NoticesBlock(
             NoticeCountdownChip(
                 notice = notice,
                 textColor = Lime,
-                background = Color(0xFF17240F),
+                background = LimeSoftBg,
             )
             if (walletPromo) {
                 LimeButton(text = "شارژ کیف پول  ←", enabled = true, onClick = onWallet)
@@ -2669,7 +2690,7 @@ fun OrdersTabScreen(
 private fun statusColor(status: String): Color = when (status) {
     "delivered", "completed", "paid" -> Good
     "canceled", "failed", "refunded" -> Danger
-    "pending_payment" -> Color(0xFFFFB74D)
+    "pending_payment" -> Pending
     else -> PurpleSoft
 }
 

@@ -72,10 +72,12 @@ fun ZedSecureTheme(
     }
     val glassColors = remember(glass, darkTheme) { GlassPalette.of(darkTheme, glass) }
     val noirColors = remember(noir) { dev.cluvex.zedsecure.ui.noir.NoirPalette.of(noir) }
+    dev.cluvex.zedsecure.ui.account.AccountAero.active = design == AppDesign.Aero
     val scheme = when (design) {
         AppDesign.Bento -> remember(bentoColors) { bentoColorScheme(bentoColors) }
         AppDesign.Glass -> remember(glassColors) { glassColorScheme(glassColors) }
         AppDesign.Noir -> remember(noirColors) { dev.cluvex.zedsecure.ui.noir.noirColorScheme(noirColors) }
+        AppDesign.Aero -> remember { dev.cluvex.zedsecure.ui.aero.aeroColorScheme() }
         else -> (system ?: rememberZedColorScheme(darkTheme, accentColor, colorStyle, colorContrast))
             .let { if (amoledBlack) it.amoled(darkTheme) else it }
     }
