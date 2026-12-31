@@ -150,7 +150,7 @@ fun PrivacyPage(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
-                .clickable { platform.openUrl(POLICY_URL) },
+                .clickable { platform.openUri(POLICY_URL) },
         ) {
             Row(
                 Modifier.padding(16.dp),
@@ -165,7 +165,7 @@ fun PrivacyPage(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        stringResource(Res.string.privacy_read_full_subs),
+                        stringResource(Res.string.privacy_read_full_sub),
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
