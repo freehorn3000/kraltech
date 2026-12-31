@@ -1,22 +1,27 @@
 name: diag
-on: push
+on:
+  push:
+    paths:
+      - '.github/workflows/diag.yml'
 permissions:
-  actions: read
-  contents: read
+  contents: write
 jobs:
-  diag:
+  patch:
     runs-on: ubuntu-24.04
     steps:
-      - name: Inspect old PrivacyPage and Platform API
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Checkout dev branch
+        uses: actions/checkout@v7
+        with:
+          ref: dev/aero-home
+          fetch-depth: 0
+      - name: Patch PrivacyPage
         run: |
-          set +e
-          curl -sSL -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/${{ github.repository }}/tarball/ae592802cc440c3d0572841e2434978e170be8e6" -o old.tgz
-          mkdir old && tar xzf old.tgz -C old
-          echo '==== old PrivacyPage ===='
-          find old -name PrivacyPage.kt -exec cat {} \;
-          echo '==== privacy strings ===='
-          find old -path '*values/strings.xml' -exec grep -n 'name="privacy_' {} \;
-          echo '==== platform api ===='
-          grep -rn -E 'expect (class|object|fun) |fun open|Platform' old --include='*.kt' | grep -i -E 'platform|open' | head -n 60
+          set -e
+          f=shared/src/commonMain/kotlin/dev/cluvex/zedsecure/ui/settings/PrivacyPage.kt
+          sed -i 's/platform\.openUrl(/platform.openUri(/g; s/privacy_read_full_subs/privacy_read_full_sub/g' "$f"
+          echo '---- patched lines ----'
+          grep -n 'openUri\|openUrl\|privacy_read_full\|platform_read' "$f" || true
+          git config user.name 'freehorn3000'
+          git config user.email 'freehorn3000@gmail.com'
+          git add "$f"
+          if git diff --cached --quiet; then echo 'no changes'; else git commit -m 'Fix PrivacyPage URL opener and policy subtitle string'; git push origin HEAD:dev/aero-home; fi
