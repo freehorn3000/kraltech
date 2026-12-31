@@ -18,6 +18,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -36,6 +40,7 @@ fun PrivacyPage(
     modifier: Modifier,
 ) {
     val platform = LocalPlatform.current
+    var showAiCheck by remember { mutableStateOf(false) }
 
     SettingsPageScaffold(
         title = stringResource(Res.string.privacy_title),
@@ -65,6 +70,38 @@ fun PrivacyPage(
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                 )
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        Surface(
+            shape = MaterialTheme.shapes.largeIncreased,
+            color = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .clickable { showAiCheck = true },
+        ) {
+            Row(
+                Modifier.padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(painterResource(Res.drawable.ic_fill_auto_awesome), contentDescription = null)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        stringResource(Res.string.ai_access_button),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        stringResource(Res.string.ai_access_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Icon(painterResource(Res.drawable.ic_chevron_right), contentDescription = null)
             }
         }
 
@@ -113,7 +150,7 @@ fun PrivacyPage(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
-                .clickable { platform.openUri(POLICY_URL) },
+                .clickable { platform.openUrl(POLICY_URL) },
         ) {
             Row(
                 Modifier.padding(16.dp),
@@ -128,7 +165,7 @@ fun PrivacyPage(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        stringResource(Res.string.privacy_read_full_sub),
+                        stringResource(Res.string.privacy_read_full_subs),
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -137,6 +174,10 @@ fun PrivacyPage(
         }
 
         Spacer(Modifier.height(16.dp))
+
+        if (showAiCheck) {
+            AiAccessCheckDialog(onDismiss = { showAiCheck = false })
+        }
     }
 }
 
