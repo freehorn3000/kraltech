@@ -2205,4 +2205,8 @@
     <string name="aero_pick_server">Tap to choose a server</string>
     <string name="aero_support">Support</string>
     <string name="aero_settings">Settings</string>
+    <string name="aero_location">Location</string>
+    <string name="aero_time_left">Time left</string>
+    <string name="aero_of_total">of %1$s GB</string>
+    <string name="aero_days_unit">days</string>
 </resources>

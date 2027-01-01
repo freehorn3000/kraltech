@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ai_access_button">بررسی دسترسی هوش مصنوعی</string>
+    <string name="ai_access_subtitle">ببین کدام سرویس هوش مصنوعی روی این اتصال باز می‌شود</string>
+    <string name="ai_access_title">بررسی دسترسی به هوش مصنوعی</string>
+    <string name="ai_access_running">در حال بررسی…</string>
+    <string name="ai_access_check_again">بررسی دوباره</string>
+    <string name="ai_access_note">صفحهٔ اصلی هر سرویس یک بار باز می‌شود. برای نتیجهٔ درست VPN باید وصل باشد. این تست فقط باز شدن صفحه را می‌سنجد و وارد حساب نمی‌شود.</string>
+    <string name="ai_access_not_connected">VPN وصل نیست. نتیجه مال شبکهٔ فعلی توست، نه سرور.</string>
+    <string name="ai_access_status_ok">باز می‌شود</string>
+    <string name="ai_access_status_region">مسدود برای منطقه</string>
+    <string name="ai_access_status_ip">مسدود با بررسی IP</string>
+    <string name="ai_access_status_blocked">مسدود</string>
+    <string name="ai_access_status_unreachable">بدون پاسخ</string>
+</resources>

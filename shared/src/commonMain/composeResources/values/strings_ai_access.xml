@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ai_access_button">AI access check</string>
+    <string name="ai_access_subtitle">See which AI services open on this connection</string>
+    <string name="ai_access_title">AI access check</string>
+    <string name="ai_access_running">Checking…</string>
+    <string name="ai_access_check_again">Check again</string>
+    <string name="ai_access_note">Each service page is opened once. The VPN must be connected for a useful result. This checks only that the page loads; it does not sign in.</string>
+    <string name="ai_access_not_connected">VPN is not connected. The result shows your current network, not a server.</string>
+    <string name="ai_access_status_ok">Loads</string>
+    <string name="ai_access_status_region">Region blocked</string>
+    <string name="ai_access_status_ip">IP blocked</string>
+    <string name="ai_access_status_blocked">Blocked</string>
+    <string name="ai_access_status_unreachable">No response</string>
+</resources>
